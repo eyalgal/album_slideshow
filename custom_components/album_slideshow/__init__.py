@@ -12,6 +12,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .const import DOMAIN, SERVICE_NEXT_SLIDE, SERVICE_PREVIOUS_SLIDE, SERVICE_REFRESH_ALBUM, ATTR_ENTRY_ID
 from .const import (
@@ -477,7 +478,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await store.async_load_position(hass, entry.entry_id)
     store.settings_restored = asyncio.Event()
     coordinator = AlbumCoordinator(hass, entry, store)
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        startup_prepared = await coordinator.async_prepare_startup()
+    except UpdateFailed as err:
+        raise ConfigEntryNotReady("No Google Photos shared albums are reachable") from err
+    if not startup_prepared:
+        await coordinator.async_config_entry_first_refresh()
 
     hass.data[DOMAIN][entry.entry_id] = {
         "coordinator": coordinator,
@@ -535,6 +541,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     store.notify()
     store.settings_restored.set()
+    if startup_prepared:
+        coordinator.async_startup_refresh()
 
     return True
 
@@ -555,6 +563,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         domain_data = hass.data.get(DOMAIN, {})
         coordinator = domain_data.get(entry.entry_id, {}).get("coordinator")
         if coordinator is not None:
+            await coordinator.async_cancel_startup_refresh()
             await coordinator._cancel_enrichment()
         domain_data.pop(entry.entry_id, None)
         # Drop the shared semaphore once the last album is gone so it's
