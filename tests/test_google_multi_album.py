@@ -188,6 +188,56 @@ def test_after_a_restart_a_failing_album_is_served_from_the_disk_cache():
     assert [p.source_id for p in data["items"]] == ["new-a", "cached-b"]
 
 
+def test_startup_checks_google_albums_and_seeds_only_reachable_cached_photos(monkeypatch):
+    coord = _coordinator([A, B], cached={
+        "title": "Cached title",
+        "items": [_photo("cached-a", A), _photo("cached-b", B)],
+    })
+    monkeypatch.setattr(coordinator_module, "async_get_clientsession", lambda _hass: object())
+    calls = []
+    all_started = asyncio.Event()
+
+    async def check(_session, url):
+        calls.append(url)
+        if len(calls) == 2:
+            all_started.set()
+        await asyncio.wait_for(all_started.wait(), timeout=0.5)
+        if url == B:
+            raise OSError("offline")
+        return object()
+
+    monkeypatch.setattr(google_scraper, "fetch_metadata_keys", check)
+    seeded = []
+    coord.async_set_updated_data = seeded.append
+
+    assert asyncio.run(coord.async_prepare_startup())
+    assert calls == [A, B]
+    assert [item.source_id for item in seeded[0]["items"]] == ["cached-a"]
+
+
+def test_startup_preflight_allows_a_new_album_entry_without_a_cache(monkeypatch):
+    coord = _coordinator([A], cached=None)
+    monkeypatch.setattr(coordinator_module, "async_get_clientsession", lambda _hass: object())
+    monkeypatch.setattr(google_scraper, "fetch_metadata_keys", AsyncMock(return_value=object()))
+    seeded = []
+    coord.async_set_updated_data = seeded.append
+
+    assert asyncio.run(coord.async_prepare_startup())
+    assert seeded[0]["items"] == []
+    assert seeded[0]["title"] == coord.entry.title
+
+
+def test_startup_preflight_fails_when_no_google_album_is_reachable(monkeypatch):
+    coord = _coordinator([A, B])
+    monkeypatch.setattr(coordinator_module, "async_get_clientsession", lambda _hass: object())
+    monkeypatch.setattr(
+        google_scraper, "fetch_metadata_keys", AsyncMock(side_effect=OSError("offline"))
+    )
+
+    with pytest.raises(UpdateFailed, match="None of the Google shared albums"):
+        asyncio.run(coord.async_prepare_startup())
+
+
 def test_all_albums_failing_raises_so_the_cache_fallback_runs():
     coord = _coordinator([A, B])
     coord._fetch_google_album, _ = _albums(**{A: UpdateFailed("x"), B: UpdateFailed("y")})

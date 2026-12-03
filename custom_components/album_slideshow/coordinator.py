@@ -1290,6 +1290,7 @@ class AlbumCoordinator(DataUpdateCoordinator):
         # every refresh so a stalled run from a previous interval never
         # accumulates.
         self._enrichment_task: asyncio.Task | None = None
+        self._startup_refresh_task: asyncio.Task | None = None
         # Progress data exposed to the diagnostic sensor. ``phase`` is
         # ``None``/``"exif"``/``"geocoding"``/``"done"``.
         self._enrich_progress: dict[str, Any] = {
@@ -1413,6 +1414,66 @@ class AlbumCoordinator(DataUpdateCoordinator):
                 return cached
 
         return data
+
+    async def async_prepare_startup(self) -> bool:
+        """Check Google albums and expose cached photos before scraping them."""
+        if self.provider != PROVIDER_GOOGLE_SHARED:
+            return False
+
+        from . import google_scraper
+
+        if not self.album_urls:
+            return False
+
+        session = async_get_clientsession(self.hass)
+        checks = await asyncio.gather(
+            *(google_scraper.fetch_metadata_keys(session, url) for url in self.album_urls),
+            return_exceptions=True,
+        )
+        available = [
+            url for url, result in zip(self.album_urls, checks)
+            if not isinstance(result, BaseException)
+        ]
+        for index, result in enumerate(checks, start=1):
+            if isinstance(result, BaseException):
+                _LOGGER.warning(
+                    "Google shared album %d of %d is not reachable (%s)",
+                    index, len(checks), result,
+                )
+        if not available:
+            raise UpdateFailed("None of the Google shared albums are reachable")
+
+        cached = await self._load_cached_items()
+        cached = cached or {"title": self.entry.title, "items": []}
+        primary = self.album_urls[0]
+        cached_items = cached.get("items") or []
+        cached["items"] = [
+            item for item in cached_items
+            if (item.source_album_url or primary) in available
+        ]
+        cached["title"] = cached.get("title") or self.entry.title
+        self.async_set_updated_data(cached)
+        return True
+
+    def async_startup_refresh(self) -> None:
+        """Refresh Google albums after cached entities are ready."""
+        self._startup_refresh_task = self.hass.async_create_background_task(
+            self.async_refresh(),
+            name=f"album_slideshow_startup_refresh_{self.entry.entry_id}",
+        )
+
+    async def async_cancel_startup_refresh(self) -> None:
+        task = self._startup_refresh_task
+        if task is None or task.done():
+            self._startup_refresh_task = None
+            return
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001 - unloading must continue
+            pass
+        finally:
+            self._startup_refresh_task = None
 
     async def _cancel_enrichment(self) -> None:
         """Cancel and reap any in-flight background enrichment task."""

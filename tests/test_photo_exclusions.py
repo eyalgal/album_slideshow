@@ -14,6 +14,7 @@ from PIL import Image
 import pytest
 
 from custom_components.album_slideshow import camera, coordinator, google_scraper
+from custom_components.album_slideshow import video
 from custom_components.album_slideshow.store import SlideshowStore
 from custom_components.album_slideshow import _register_photo_services
 from custom_components import album_slideshow as integration
@@ -234,7 +235,10 @@ def test_camera_metadata_attributes_follow_displayed_photos(monkeypatch, paired)
 
 def test_unload_stops_old_source_enrichment():
     async def run():
-        coord = SimpleNamespace(_cancel_enrichment=AsyncMock())
+        coord = SimpleNamespace(
+            async_cancel_startup_refresh=AsyncMock(),
+            _cancel_enrichment=AsyncMock(),
+        )
         hass = SimpleNamespace(
             data={integration.DOMAIN: {"entry": {"coordinator": coord}}},
             config_entries=SimpleNamespace(async_unload_platforms=AsyncMock(return_value=True)),
@@ -242,6 +246,7 @@ def test_unload_stops_old_source_enrichment():
 
         assert await integration.async_unload_entry(hass, SimpleNamespace(entry_id="entry"))
 
+        coord.async_cancel_startup_refresh.assert_awaited_once()
         coord._cancel_enrichment.assert_awaited_once()
         assert "entry" not in hass.data[integration.DOMAIN]
 
@@ -704,6 +709,60 @@ def test_storage_load_failure_blocks_integration_startup(monkeypatch):
     with pytest.raises(ConfigEntryNotReady, match="slideshow has not started"):
         asyncio.run(integration.async_setup_entry(hass, SimpleNamespace(entry_id="test")))
     constructor.assert_not_called()
+
+
+def test_google_startup_checks_album_metadata_before_background_refresh(monkeypatch):
+    events = []
+
+    class Store:
+        refresh_hours = 24
+
+        async def async_load_hidden_photos(self, _hass, _entry_id):
+            pass
+
+        async def async_load_position(self, _hass, _entry_id):
+            pass
+
+        def notify(self):
+            pass
+
+    class Coordinator:
+        def __init__(self, _hass, _entry, _store):
+            self.provider = coordinator.PROVIDER_GOOGLE_SHARED
+
+        async def async_prepare_startup(self):
+            events.append("metadata")
+            return True
+
+        async def async_config_entry_first_refresh(self):
+            events.append("awaited refresh")
+
+        def async_startup_refresh(self):
+            events.append("background refresh")
+
+    monkeypatch.setattr(integration, "_async_register_card", AsyncMock())
+    monkeypatch.setattr(integration, "_async_cleanup_legacy_entities", AsyncMock())
+    monkeypatch.setattr(integration, "_register_photo_services", lambda _hass: None)
+    monkeypatch.setattr(video, "async_register_video_view", lambda _hass: None)
+    monkeypatch.setattr(integration, "SlideshowStore", Store)
+    monkeypatch.setattr(coordinator, "AlbumCoordinator", Coordinator)
+    entry = SimpleNamespace(
+        entry_id="entry", title="Google photos", data={},
+        async_on_unload=lambda _callback: None,
+        add_update_listener=lambda _callback: None,
+    )
+    hass = SimpleNamespace(
+        data={},
+        services=SimpleNamespace(has_service=lambda *_args: True),
+        config_entries=SimpleNamespace(
+            async_forward_entry_setups=AsyncMock(
+                side_effect=lambda *_args: events.append("platforms")
+            )
+        ),
+    )
+
+    assert asyncio.run(integration.async_setup_entry(hass, entry))
+    assert events == ["metadata", "platforms", "background refresh"]
 
 
 def test_media_source_identity_uses_content_id_not_renewable_url(monkeypatch):
