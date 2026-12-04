@@ -1,6 +1,7 @@
 {
   "domain": "album_slideshow",
   "name": "Album Slideshow Camera",
+  "categories": ["productivity_information.documents_photos"],
   "codeowners": ["@eyalgal"],
   "config_flow": true,
   "dependencies": ["http", "frontend", "media_source"],
