@@ -372,9 +372,9 @@ def test_render_pair_photo_keeps_only_selected_half(
     rendered_inputs = []
     original_render = ip.render_image
 
-    def render_selected(photo, mode, width, height):
+    def render_selected(photo, mode, width, height, *args):
         rendered_inputs.append((photo.size, photo.tobytes()))
-        return original_render(photo, mode, width, height)
+        return original_render(photo, mode, width, height, *args)
 
     monkeypatch.setattr(ip, "render_image", render_selected)
     result = ip.render_pair_photo(data, photo_position, portrait_canvas, divider, fill_mode)

@@ -26,6 +26,7 @@ The following entities allow you to adjust slideshow behavior without restarting
 | Number | Max video length | 60 | 5-3600 (seconds) | Immich only. Longest time a [video slide](provider-setup.md#immich-videos) stays up; shorter clips play once |
 | Number | Shuffle age bias | 0 | -100 to 100 | Negative favors older photos; positive favors newer photos; 0 preserves the original shuffle. Used only in Random order |
 | Select | Fill mode | blur | blur, cover, contain | How images fill the canvas |
+| Number | Blur brightness | 100 | 0 to 100 | Brightness (%) of the blurred background in Blur fill mode; lower is darker. The photo itself is unchanged |
 | Select | Orientation mismatch | pair | pair, single, avoid | Handling of portrait and landscape mismatch |
 | Select | Pair partner | default | default, same_day_other_years | How a paired slide's second photo is chosen. same_day_other_years prefers one taken on the same calendar day in another year (in Home Assistant's time zone), widening up to 7 days either side, nearest day first; when there is none, the default search runs, including Pair minimum gap |
 | Select | Order mode | random | random, album_order, newest_taken, oldest_taken, newest_added, oldest_added | Slide ordering behavior |
@@ -86,7 +87,7 @@ and the bias control only for **Random**. Other ordering modes ignore the bias.
 
 | Mode | Behavior |
 |------|----------|
-| **Blur** | Image over blurred background |
+| **Blur** | Image over blurred background; **Blur brightness** darkens the background |
 | **Cover** | Crop to fill canvas |
 | **Contain** | Fit inside canvas with bars |
 

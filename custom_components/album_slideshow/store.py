@@ -13,6 +13,7 @@ from .const import (
     DEFAULT_SLIDE_INTERVAL,
     DEFAULT_REFRESH_HOURS,
     DEFAULT_FILL_MODE,
+    DEFAULT_BLUR_BRIGHTNESS,
     DEFAULT_ORIENTATION_MISMATCH_MODE,
     DEFAULT_ORDER_MODE,
     DEFAULT_SHUFFLE_AGE_BIAS,
@@ -71,6 +72,7 @@ class SlideshowStore:
     slide_interval: int = DEFAULT_SLIDE_INTERVAL
     refresh_hours: int = DEFAULT_REFRESH_HOURS
     fill_mode: str = DEFAULT_FILL_MODE
+    blur_brightness: int = DEFAULT_BLUR_BRIGHTNESS
     portrait_mode: str = DEFAULT_ORIENTATION_MISMATCH_MODE
     order_mode: str = DEFAULT_ORDER_MODE
     shuffle_age_bias: int = DEFAULT_SHUFFLE_AGE_BIAS

@@ -2136,6 +2136,71 @@ test("the editor offers Pair partner beside Orientation mismatch mode and drives
   ]));
 });
 
+test("the editor offers Blur brightness while the camera blurs and drives its number", async () => {
+  const Editor = vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", context);
+  const editor = new Editor();
+  editor._config = { entity: "camera.album" };
+  editor._hass = {
+    entities: { "camera.album": { device_id: "device" } },
+    callWS: async () => [
+      { device_id: "device", unique_id: "entry_blur_brightness", entity_id: "number.blur" },
+    ],
+    states: {
+      "camera.album": { state: "idle", attributes: { fill_mode: "blur" } },
+      "number.blur": { state: "60", attributes: { min: 0, max: 100, step: 5 } },
+    },
+  };
+  await editor._loadSiblings();
+  assert.equal(editor._siblings.blur_brightness, "number.blur");
+  assert.ok(editor._liveSchema().some(field => field.name === "live_blur_brightness"));
+  assert.equal(editor._liveDataFromStates().live_blur_brightness, 60);
+  editor._liveData = editor._liveDataFromStates();
+  const calls = [];
+  editor._hass.callService = (...args) => calls.push(args);
+  editor.dispatchEvent = () => { throw new Error("Live setting leaked into card YAML"); };
+  editor._valueChanged({ stopPropagation() {}, detail: { value: { ...editor._liveData, live_blur_brightness: 40 } } });
+  assert.equal(JSON.stringify(calls), JSON.stringify([
+    ["number", "set_value", { entity_id: "number.blur", value: 40 }],
+  ]));
+  editor._hass.states["camera.album"].attributes.fill_mode = "cover";
+  assert.ok(!editor._liveSchema().some(field => field.name === "live_blur_brightness"));
+});
+
+test("the blurred backdrop follows the camera's blur brightness", () => {
+  const elements = new Map();
+  const makeElement = () => ({
+    src: "",
+    classList: { add() {}, remove() {} },
+    removeAttribute(name) { if (name === "src") this.src = ""; },
+    replaceChildren() {},
+    appendChild(element) { elements.set(element.id, element); },
+    remove() { elements.delete(this.id); },
+  });
+  for (const id of ["a", "b", "blur-a", "blur-b", "captions", "stage"]) {
+    elements.set(id, makeElement());
+  }
+  context.document = { createElement: makeElement };
+  context.Image = class {};
+  const properties = {};
+  const card = Object.create(Card.prototype);
+  card.style = { setProperty: (name, value) => { properties[name] = value; } };
+  card._config = { entity: "camera.test", fit: "auto", transition: "none" };
+  card.shadowRoot = { getElementById: id => elements.get(id) };
+  card._hiddenRevision = 0;
+  card._loadGeneration = 0;
+  card._lastFrameId = 40;
+  card._lastEntityPicture = "/camera.jpg?frame=40";
+  card._displayedPhotoIds = ["on-screen"];
+  card._showing = "a";
+  card._holdSwapsUntil = 0;
+  card._hass = { states: { "camera.test": { attributes: {
+    frame_id: 40, hidden_revision: 0, displayed_photo_ids: ["on-screen"],
+    entity_picture: "/camera.jpg?frame=40", fill_mode: "blur", blur_brightness: 60,
+  } } } };
+  card._maybeSwap();
+  assert.equal(properties["--album-slideshow-blur-brightness"], "0.6");
+});
+
 test("the video sound button takes a corner without a caption or the toolbar", () => {
   const corner = vm.runInContext("soundButtonCorner", context);
   assert.equal(corner(["top-left", "top-right", "bottom-right"], "top-right"), "bottom-left");

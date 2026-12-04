@@ -922,7 +922,7 @@ function createAlbumSlideshowCardClass(Base) {
           width: 110%;
           height: 110%;
           object-fit: cover;
-          filter: blur(24px) brightness(0.75);
+          filter: blur(24px) brightness(var(--album-slideshow-blur-brightness, 0.75));
           opacity: 0;
           transition: opacity ${c.duration}ms ${c.easing};
           pointer-events: none;
@@ -1187,6 +1187,9 @@ function createAlbumSlideshowCardClass(Base) {
       return;
     }
     const attrs = state.attributes || {};
+    if (Number.isFinite(attrs.blur_brightness)) {
+      this.style?.setProperty("--album-slideshow-blur-brightness", String(attrs.blur_brightness / 100));
+    }
     // An unavailable camera reports no ``hidden_revision`` at all; that is
     // not a hide, so it neither clears the photo nor resets the counter.
     if (attrs.hidden_revision !== undefined) {
@@ -2172,6 +2175,7 @@ const LIVE_FIELDS = [
   "pair_divider_px",
   "pair_divider_color",
   "pair_min_gap_percent",
+  "blur_brightness",
 ];
 
 const LIVE_SUFFIX = {
@@ -2188,6 +2192,7 @@ const LIVE_SUFFIX = {
   pair_divider_px: "_pair_divider_px",
   pair_divider_color: "_pair_divider_color",
   pair_min_gap_percent: "_pair_min_gap_percent",
+  blur_brightness: "_blur_brightness",
   previous_button: "_previous_button",
   next_button: "_next_button",
   refresh_button: "_refresh_button",
@@ -2207,6 +2212,7 @@ const LIVE_LABELS = {
   live_pair_divider_px: "Pair divider size (px)",
   live_pair_divider_color: "Pair divider color",
   live_pair_min_gap_percent: "Pair minimum gap (% of album)",
+  live_blur_brightness: "Blur brightness (%)",
 };
 
 function humanizeOption(value) {
@@ -2431,6 +2437,14 @@ function createAlbumSlideshowCardEditorClass(Base) {
             unit: "%",
           }),
         },
+      });
+    }
+    if (s.blur_brightness && this._hass?.states[this._config?.entity]?.attributes?.fill_mode === "blur") {
+      items.push({
+        name: "live_blur_brightness",
+        selector: { number: this._liveNumberConfig(s.blur_brightness, {
+          min: 0, max: 100, step: 5, mode: "slider", unit: "%",
+        }) },
       });
     }
     return items;
@@ -2930,7 +2944,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
         out[`live_${f}`] = e ? e.state : "";
       }
     }
-    for (const f of ["slide_interval", "pair_divider_px", "pair_min_gap_percent", "custom_lookback_days", "shuffle_age_bias"]) {
+    for (const f of ["slide_interval", "pair_divider_px", "pair_min_gap_percent", "blur_brightness", "custom_lookback_days", "shuffle_age_bias"]) {
       if (s[f]) {
         const e = st(s[f]);
         out[`live_${f}`] = e ? Number(e.state) : null;
@@ -3211,7 +3225,8 @@ function createAlbumSlideshowCardEditorClass(Base) {
       field === "custom_lookback_days" ||
       field === "shuffle_age_bias" ||
       field === "pair_divider_px" ||
-      field === "pair_min_gap_percent"
+      field === "pair_min_gap_percent" ||
+      field === "blur_brightness"
     ) {
       hass.callService("number", "set_value", {
         entity_id: id,

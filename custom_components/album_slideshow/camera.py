@@ -31,6 +31,7 @@ from .const import (
     DEFAULT_SHUFFLE_AGE_BIAS,
     DEFAULT_MISSING_DATE_MODE,
     DEFAULT_PAIR_PARTNER,
+    DEFAULT_BLUR_BRIGHTNESS,
     PAIR_PARTNER_SAME_DAY,
     MAX_RESOLUTION_SHORT_EDGE,
     ORIENTATION_MISMATCH_PAIR,
@@ -102,6 +103,7 @@ _SETTINGS_RESTORE_WAIT = 30.0
 # size, cache size) keep the navigation history.
 _RENDER_SETTINGS = (
     "fill_mode",
+    "blur_brightness",
     "portrait_mode",
     "order_mode",
     "shuffle_age_bias",
@@ -633,6 +635,7 @@ class AlbumSlideshowCamera(Camera):
             "pair_orientation": self._last_pair_orientation,
             "slide_interval": int(self.store.slide_interval),
             "fill_mode": self.store.fill_mode,
+            "blur_brightness": int(self.store.blur_brightness),
             "portrait_mode": self.store.portrait_mode,
             "order_mode": self.store.order_mode,
             "date_filter": self.store.date_filter,
@@ -935,6 +938,7 @@ class AlbumSlideshowCamera(Camera):
                 encoded = await self._async_image_job(
                     ip.render_pair_photo, frame.data, half, orientation == "vertical",
                     max(0, int(self.store.pair_divider_px)), self.store.fill_mode,
+                    self._blur_brightness,
                 )
             except Exception as err:
                 _LOGGER.debug("Album Slideshow: could not reuse paired photo: %s", err)
@@ -1807,6 +1811,11 @@ class AlbumSlideshowCamera(Camera):
             name=getattr(item, "filename", None),
         )
 
+    @property
+    def _blur_brightness(self) -> float:
+        store = getattr(self, "store", None)
+        return getattr(store, "blur_brightness", DEFAULT_BLUR_BRIGHTNESS) / 100
+
     async def _compose_for_index(
         self, items: list[MediaItem]
     ) -> tuple[Image.Image | None, dict | None]:
@@ -1875,12 +1884,14 @@ class AlbumSlideshowCamera(Camera):
                             ip.pair_images, img, other_img, width, height, fill_mode,
                             is_portrait_canvas, divider, divider_fill, transparent_divider,
                             self._crop_hints(cur), self._crop_hints(other_item),
+                            self._blur_brightness,
                         )
                         pair_frames = [_caption_frame(cur), _caption_frame(other_item)]
                         pair_meta = [f["captured_at"] for f in pair_frames]
                     else:
                         composed = await self._async_image_job(
                             ip.render_image, img, fill_mode, width, height, self._crop_hints(cur),
+                            self._blur_brightness,
                         )
                 finally:
                     ip.safe_close(other_img)
@@ -1907,7 +1918,8 @@ class AlbumSlideshowCamera(Camera):
                 return composed, meta
 
             composed = await self._async_image_job(
-                ip.render_image, img, fill_mode, width, height, self._crop_hints(cur)
+                ip.render_image, img, fill_mode, width, height, self._crop_hints(cur),
+                self._blur_brightness,
             )
             return composed, {
                 "is_portrait": cur_is_portrait,
@@ -1960,7 +1972,8 @@ class AlbumSlideshowCamera(Camera):
                     self._do_advance(count, items)
                 await self._ensure_enriched(cur)
                 composed = await self._async_image_job(
-                    ip.render_image, img, fill_mode, width, height, self._crop_hints(cur)
+                    ip.render_image, img, fill_mode, width, height, self._crop_hints(cur),
+                    self._blur_brightness,
                 )
                 return composed, {
                     "is_portrait": is_portrait_canvas,
@@ -1987,7 +2000,8 @@ class AlbumSlideshowCamera(Camera):
         try:
             cur_is_portrait = ip.is_portrait_item(item, img)
             composed = await self._async_image_job(
-                ip.render_image, img, fill_mode, width, height, self._crop_hints(item)
+                ip.render_image, img, fill_mode, width, height, self._crop_hints(item),
+                self._blur_brightness,
             )
             return composed, {
                 "is_portrait": cur_is_portrait,

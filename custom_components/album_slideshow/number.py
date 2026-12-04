@@ -20,6 +20,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         RefreshHoursNumber(entry, store, coordinator),
         PairDividerWidthNumber(entry, store),
         PairMinGapPercentNumber(entry, store),
+        BlurBrightnessNumber(entry, store),
         NavigationBufferSizeNumber(entry, store),
         ImageCacheMbNumber(entry, store),
         CustomLookbackDaysNumber(entry, store),
@@ -267,6 +268,38 @@ class PairMinGapPercentNumber(_BaseNumber):
                 self.store.pair_min_gap_percent = min(50, max(0, int(float(old.state))))
                 self.store.notify()
             except Exception:
+                return
+
+
+class BlurBrightnessNumber(_BaseNumber):
+    _attr_icon = "mdi:brightness-6"
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 5
+    _attr_native_unit_of_measurement = "%"
+    _attr_mode = NumberMode.SLIDER
+
+    def __init__(self, entry: ConfigEntry, store: SlideshowStore) -> None:
+        super().__init__(entry, store)
+        self._attr_unique_id = f"{entry.entry_id}_blur_brightness"
+        self._attr_name = "Blur brightness"
+
+    @property
+    def native_value(self):
+        return int(self.store.blur_brightness)
+
+    async def async_set_native_value(self, value: float) -> None:
+        self.store.blur_brightness = min(100, max(0, int(value)))
+        self.store.notify()
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        old = await self.async_get_last_state()
+        if old and old.state not in (None, "unknown", "unavailable"):
+            try:
+                self.store.blur_brightness = min(100, max(0, int(float(old.state))))
+                self.store.notify()
+            except (TypeError, ValueError):
                 return
 
 
