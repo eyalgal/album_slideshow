@@ -329,10 +329,12 @@ under the slideshow's **Configure > Photo metadata and privacy**, then select
 GPS reading alone supplies coordinates as attributes, not a place-name caption.
 Both location options are off by default and independent of camera metadata.
 
-The card editor also exposes **Custom lookback days** and **Shuffle age bias**
-under Slideshow settings when the corresponding modes are selected. These are
-integration controls, not card YAML settings. See the
-[lookback and shuffle reference](reference.md#custom-lookback-and-age-bias).
+The card editor also exposes **Custom lookback days**, **Shuffle age bias**,
+and **Blur brightness** under Slideshow settings when the corresponding modes
+are selected (a custom date filter, random order, and the Blur fill mode).
+These are integration controls, not card YAML settings. See the
+[lookback and shuffle reference](reference.md#custom-lookback-and-age-bias)
+and the [fill modes](reference.md#fill-modes).
 
 See the [rendering reference](reference.md#rendering-options) for fill modes,
 orientation pairing, aspect ratios, and transparent dividers.

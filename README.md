@@ -29,7 +29,8 @@ Assistant entities.
 - Pause/resume, an optional pause while no dashboard is showing the slideshow, and a configurable rendered-frame buffer for quick navigation.
 - Hide and restore photos per slideshow without changing the source library.
 - Optional on-demand or always-visible navigation and photo-management controls.
-- Pair portrait or landscape photos, choose cover/contain/blur, and set the aspect ratio.
+- Pair portrait or landscape photos, optionally from the same day in other years;
+  choose cover, contain, or blur with adjustable blur brightness; and set the aspect ratio.
 - Browser-side transitions and date, location, or description captions when the source provides them.
 - Clock, date, and weather captions, with optional colored weather icons.
 - Random or album order, capture/upload date ordering, and date filters including **On this day**.
