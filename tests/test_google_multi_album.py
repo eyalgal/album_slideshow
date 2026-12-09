@@ -346,12 +346,49 @@ def test_links_typed_into_one_field_are_split(monkeypatch, value):
     assert result["data"][CONF_ALBUM_URLS] == [A, B]
 
 
-@pytest.mark.parametrize("links", [[], ["not a link"], [A, "https://example.com/album"]])
+@pytest.mark.parametrize("links", [
+    [], ["not a link"], [A, "https://example.com/album"],
+    [f"{A} https://example.com/album"],
+    ["https://photos.google.com/album/AF1QipAAAA"],  # a private album
+    ["https://photos.google.com/share/AF1QipAAAA"],  # no key
+])
 def test_setup_rejects_anything_that_is_not_a_shared_album_link(monkeypatch, links):
     flow = _config_flow(monkeypatch)
     result = asyncio.run(flow.async_step_google_shared({CONF_ALBUM_NAME: "Frame", CONF_ALBUM_URL: links}))
     assert result["type"] == "form"
     assert result["errors"] == {CONF_ALBUM_URL: "invalid_album_url"}
+
+
+@pytest.mark.parametrize("pasted", [
+    f"\u2068{A}\u2069",  # direction marks, added by some apps when copying
+    f"\u200e{A}",
+    f"\u200b{A}\ufeff",
+    "photos.app.goo.gl/AAAA",
+    "HTTPS://Photos.App.Goo.Gl/AAAA",
+    f"<{A}>",
+    f"Check out this album: {A}",
+])
+def test_setup_cleans_up_a_pasted_link(monkeypatch, pasted):
+    flow = _config_flow(monkeypatch)
+    result = asyncio.run(flow.async_step_google_shared({CONF_ALBUM_NAME: "Frame", CONF_ALBUM_URL: [pasted]}))
+    assert result["data"][CONF_ALBUM_URL] == A
+
+
+@pytest.mark.parametrize("pasted", [
+    "https://photos.google.com/share/AF1QipAAAA?key=KEY1",
+    "https://photos.google.com/u/1/share/AF1QipAAAA?key=KEY1&pli=1",
+])
+def test_setup_accepts_the_full_share_link(monkeypatch, pasted):
+    flow = _config_flow(monkeypatch)
+    result = asyncio.run(flow.async_step_google_shared({CONF_ALBUM_NAME: "Frame", CONF_ALBUM_URL: [pasted]}))
+    assert result["data"][CONF_ALBUM_URL] == "https://photos.google.com/share/AF1QipAAAA?key=KEY1"
+
+
+@pytest.mark.parametrize("link", [f"{A}/", "http://photos.app.goo.gl/AAAA", f"{A}?usp=sharing"])
+def test_links_that_always_passed_are_stored_as_typed(monkeypatch, link):
+    flow = _config_flow(monkeypatch)
+    result = asyncio.run(flow.async_step_google_shared({CONF_ALBUM_NAME: "Frame", CONF_ALBUM_URL: [link]}))
+    assert result["data"][CONF_ALBUM_URL] == link
 
 
 # -- options: edit the albums of an existing entry --------------------------
@@ -423,6 +460,13 @@ def test_album_editor_rejects_bad_links(monkeypatch):
     assert result["errors"] == {CONF_ALBUM_URLS: "invalid_album_url"}
     assert flow.hass.config_entries.updates == []
     assert cleared == []
+
+
+def test_album_editor_cleans_up_a_pasted_link(monkeypatch):
+    flow, _ = _options_flow(monkeypatch, _base_data())
+    asyncio.run(flow.async_step_google_albums({CONF_ALBUM_URLS: [A, f"\u2068{B}\u2069"]}))
+    (update,) = flow.hass.config_entries.updates
+    assert update["data"][CONF_ALBUM_URLS] == [A, B]
 
 
 def test_new_strings_match_in_both_translation_files():

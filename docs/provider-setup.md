@@ -35,7 +35,9 @@ integration first using the
 ## Google Photos
 
 1. Open a shared Google Photos album.
-2. Copy the shared link such as `https://photos.app.goo.gl/...`.
+2. Copy the shared link such as `https://photos.app.goo.gl/...`. The longer
+   `https://photos.google.com/share/...` link from your browser's address bar
+   works too.
 3. Add the integration.
 4. Paste the link.
 

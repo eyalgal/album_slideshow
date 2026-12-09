@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from typing import Any
 from urllib.parse import urlparse
 
@@ -154,18 +155,48 @@ def _normalize_local_path(hass, path: str) -> str:
 
 
 ALBUM_URL_RE = re.compile(r"^https?://photos\.app\.goo\.gl/[^/]+/?$")
+# A shared-album link inside a pasted word, with or without https://.
+_ALBUM_LINK_RE = re.compile(
+    r"(?:https?://)?(?:photos\.app\.goo\.gl/(?P<short>[A-Za-z0-9_-]+)"
+    r"|photos\.google\.com/(?:u/\d+/)?share/(?P<album>[A-Za-z0-9_-]+)\?key=(?P<key>[A-Za-z0-9_-]+))",
+    re.IGNORECASE,
+)
 
 def _album_urls_selector() -> Any:
     """One text field per shared-album link, with an Add button for more."""
     return selector.TextSelector(selector.TextSelectorConfig(multiple=True))
 
 
+def _album_link(word: str) -> str | None:
+    """The shared-album link in one pasted word, rebuilt cleanly."""
+    if ALBUM_URL_RE.match(word):
+        return word  # links that always passed are stored exactly as typed
+    m = _ALBUM_LINK_RE.search(word)
+    if m is None:
+        return None
+    if m["short"]:
+        return f"https://photos.app.goo.gl/{m['short']}"
+    return f"https://photos.google.com/share/{m['album']}?key={m['key']}"
+
+
 def _validate_album_urls(value: Any) -> tuple[list[str], str | None]:
     """Parse the album-links field: (links, error key or None)."""
-    urls = parse_album_urls(value if isinstance(value, (str, list, tuple)) else "")
-    if not urls or not all(ALBUM_URL_RE.match(url) for url in urls):
-        return urls, "invalid_album_url"
-    return urls, None
+    fields = [value] if isinstance(value, str) else value if isinstance(value, (list, tuple)) else []
+    urls: list[str] = []
+    for field in fields:
+        if not isinstance(field, str):
+            continue
+        # Copied links can carry invisible characters, such as direction marks.
+        words = parse_album_urls("".join(c for c in field if unicodedata.category(c) != "Cf"))
+        if not words:
+            continue
+        links = [_album_link(word) for word in words]
+        # Words around a link are fine; a field with no link, or another link, is not.
+        if not any(links) or any("/" in word and not link for word, link in zip(words, links)):
+            return [], "invalid_album_url"
+        urls.extend(link for link in links if link)
+    urls = parse_album_urls(urls)
+    return urls, None if urls else "invalid_album_url"
 
 _LOGGER = logging.getLogger(__name__)
 
