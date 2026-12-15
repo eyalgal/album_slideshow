@@ -32,7 +32,8 @@ Assistant entities.
 - Pair portrait or landscape photos, optionally from the same day in other years;
   choose cover, contain, or blur with adjustable blur brightness; and set the aspect ratio.
 - Browser-side transitions and date, location, or description captions when the source provides them.
-- Clock, date, and weather captions, with optional colored weather icons.
+- Clock, date, and weather captions, with optional colored weather icons and
+  Portal or Nest Hub style layouts.
 - Random or album order, capture/upload date ordering, and date filters including **On this day**.
 - Optional Immich video and Live Photo playback in the dashboard card, with sound.
 
