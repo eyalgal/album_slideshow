@@ -33,7 +33,7 @@ Assistant entities.
   choose cover, contain, or blur with adjustable blur brightness; and set the aspect ratio.
 - Browser-side transitions and date, location, or description captions when the source provides them.
 - Clock, date, and weather captions, with optional colored weather icons and
-  Portal or Nest Hub style layouts.
+  big clock layouts that size with the card.
 - Random or album order, capture/upload date ordering, and date filters including **On this day**.
 - Optional Immich video and Live Photo playback in the dashboard card, with sound.
 

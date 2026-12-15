@@ -135,7 +135,8 @@ photo_controls: on_demand
 caption:                    # overlay selected photo metadata
   show: [date, location]    #   fields below; order = display order
   position: bottom-left     #   top/center/bottom + -left/-center/-right, or center
-  style: stacked            #   stacked | inline | portal | nest_hub
+  style: stacked            #   stacked | inline | big_clock | big_clock_side
+  size: medium              #   big clock styles: small | medium | large
   date_format: medium       #   medium | full | month_year | year | numeric
                             #     | weekday | weekday_short | relative, or a custom token string
                             #     (YYYY, MMMM, MMM, MM, M, DD, D, dddd, ddd, REL)
@@ -262,22 +263,25 @@ Each caption has a **Style** (`style`):
 |---|---|
 | `stacked` (default) | One item per line |
 | `inline` | All items on one line, separated by dots, such as `Lake Tahoe · 2 weeks ago` |
-| `portal` | A large clock, then today's date and the weather on one line, like a Meta Portal |
-| `nest_hub` | Today's date, then a large clock with the weather beside it, like a Google Nest Hub |
+| `big_clock` | A big clock, with today's date and the weather on one line below it |
+| `big_clock_side` | Today's date, then a big clock with the weather beside it |
 
-The Portal and Nest Hub styles arrange the clock, today's date and the weather.
-They show the time without AM or PM, today's date as a short weekday such as
-`Fri, Aug 7` unless you pick another format, and the weather as an icon and
-temperature. With **Font size** left blank they size with the card; set a size
-to fix it. Other fields in the same caption follow on their own lines.
+The two big clock styles always show today's date, the time and, once you pick
+a **Weather source**, the weather, so they have no content list. They show the
+time without AM or PM, today's date as a short weekday such as `Fri, Aug 7`
+unless you pick another format, and the weather as an icon and a whole-number
+temperature such as `71°`. **Size** (`size`: `small`, `medium` or `large`)
+follows the size of the card, so the clock looks the same on a phone and on a
+wall tablet. With **Text shadow** on, a soft shade behind the clock keeps it
+readable on bright photos.
 
 For the full look, add a second caption with the photo's place and date on one
 line:
 
 ```yaml
 captions:
-  - show: [current_time, current_date, weather]
-    style: portal
+  - style: big_clock
+    size: medium
     weather_entity: weather.home
     position: bottom-left
   - show: [location, date]

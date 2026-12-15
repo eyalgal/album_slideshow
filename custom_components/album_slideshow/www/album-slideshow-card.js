@@ -102,11 +102,12 @@ const CAPTION_FIELDS = [
 ];
 const LIVE_CAPTION_FIELDS = new Set(["current_date", "current_time", "weather"]);
 // ``stacked`` puts each field on its own line and ``inline`` joins them on one
-// line. ``portal`` and ``nest_hub`` arrange the clock, today's date and the
-// weather like those smart displays, and size with the card by default.
-const CAPTION_STYLES = ["stacked", "inline", "portal", "nest_hub"];
-const CLOCK_STYLES = new Set(["portal", "nest_hub"]);
-const CLOCK_STYLE_FONT_SIZE = "max(14px, 2.8cqh)";
+// line. The clock styles show a big clock with today's date and the weather.
+const CAPTION_STYLES = ["stacked", "inline", "big_clock", "big_clock_side"];
+const CLOCK_STYLES = new Set(["big_clock", "big_clock_side"]);
+const CLOCK_FIELDS = ["current_date", "current_time", "weather"];
+// Clock style text size, in percent of the card's shorter side.
+const CLOCK_SIZES = { small: 3, medium: 4, large: 5.2 };
 /** ``1:50`` / ``1:02:03`` for a clip length in seconds; empty otherwise. */
 function formatClipLength(seconds) {
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return "";
@@ -766,9 +767,13 @@ function createAlbumSlideshowCardClass(Base) {
     if (raw === true) raw = {};
     if (typeof raw !== "object") return null;
     if (raw.enabled === false) return null;
+    const style = CAPTION_STYLES.includes(raw.style) ? raw.style : "stacked";
+    const clockStyle = CLOCK_STYLES.has(style);
     let show = raw.show;
     if (typeof show === "string") show = show.split(/[,\s]+/);
     if (!Array.isArray(show)) show = ["date", "location"];
+    // A clock style always shows the date, the time and, with a source, the weather.
+    if (clockStyle) show = CLOCK_FIELDS;
     show = show
       .map((s) => String(s).toLowerCase().trim())
       .filter((s) => CAPTION_FIELDS.includes(s));
@@ -776,25 +781,32 @@ function createAlbumSlideshowCardClass(Base) {
     if (show.length === 0) return null;
     let position = String(raw.position || "bottom-left").toLowerCase();
     if (!CAPTION_POSITIONS.has(position)) position = "bottom-left";
-    const style = CAPTION_STYLES.includes(raw.style) ? raw.style : "stacked";
-    const clockStyle = CLOCK_STYLES.has(style);
+    const size = Object.hasOwn(CLOCK_SIZES, raw.size) ? raw.size : "medium";
     const color =
       typeof raw.color === "string" && raw.color.trim()
         ? raw.color.trim()
         : "#ffffff";
-    const fontSize =
+    let fontSize =
       typeof raw.font_size === "string" && raw.font_size.trim()
         ? raw.font_size.trim()
-        : clockStyle ? CLOCK_STYLE_FONT_SIZE : "14px";
+        : "14px";
     let fontWeight = String(raw.font_weight || "medium").toLowerCase();
     if (!(fontWeight in CAPTION_WEIGHT_MAP)) fontWeight = "medium";
+    // Clock styles size with the card and set their own weights.
+    if (clockStyle) {
+      fontSize = `max(10px, ${CLOCK_SIZES[size]}cqmin)`;
+      fontWeight = "normal";
+    }
     return {
       show,
       position,
       style,
+      size,
       per_image: raw.per_image !== false,
       date_format: raw.date_format != null ? String(raw.date_format) : "medium",
-      current_date_format: String(raw.current_date_format ?? raw.date_format ?? (clockStyle ? "weekday_short" : "medium")),
+      current_date_format: clockStyle
+        ? String(raw.current_date_format ?? "weekday_short")
+        : String(raw.current_date_format ?? raw.date_format ?? "medium"),
       time_format: ["auto", "12h", "24h"].includes(raw.time_format) ? raw.time_format : "auto",
       time_seconds: raw.time_seconds === true,
       weather_entity: typeof raw.weather_entity === "string" && /^(weather|sensor)\.[a-z0-9_]+$/.test(raw.weather_entity.trim())
@@ -1056,7 +1068,7 @@ function createAlbumSlideshowCardClass(Base) {
           place-items: center;
           color: var(--secondary-text-color, rgba(255, 255, 255, 0.5));
           font-size: 0.85rem;
-          font-family: var(--paper-font-body1_-_font-family, sans-serif);
+          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, sans-serif));
         }
         .captions {
           position: absolute;
@@ -1093,7 +1105,7 @@ function createAlbumSlideshowCardClass(Base) {
           overflow: hidden;
           overflow-wrap: anywhere;
           line-height: 1.25;
-          font-family: var(--paper-font-body1_-_font-family, sans-serif);
+          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, sans-serif));
         }
         .cap-stack {
           display: flex; flex-direction: column; gap: 4px;
@@ -1104,16 +1116,28 @@ function createAlbumSlideshowCardClass(Base) {
         .cap-align-center .cap-row { justify-content: center; }
         .cap-align-right .cap-row { justify-content: flex-end; }
         .cap-inline > .cap-part + .cap-part::before { content: "\\00b7"; margin-right: 0.5em; }
-        .cap-clock { font-size: 3.6em; font-weight: 300; line-height: 1; }
-        .cap-style-nest_hub .cap-clock { font-size: 3.8em; font-weight: 400; }
-        .cap-clock-row { flex-wrap: nowrap; column-gap: 0.3em; }
-        .cap-clock-weather { font-size: 1.6em; }
+        .cap-clock {
+          font-size: 3em; font-weight: 300; line-height: 1;
+          letter-spacing: -0.01em; font-variant-numeric: normal;
+        }
+        .cap-style-big_clock_side .cap-clock { font-weight: 400; }
+        .cap-style-big_clock .cap-row { column-gap: 0.7em; }
+        .cap-clock-row { flex-wrap: nowrap; column-gap: 0.35em; }
+        .cap-clock-weather { font-size: 1.3em; }
+        .cap-style-big_clock .cap-icon, .cap-style-big_clock_side .cap-icon {
+          width: 1.3em; height: 1.3em; margin: -0.15em 0.2em -0.15em 0;
+        }
         #photo-controls { position: absolute; right: 8px; max-width: calc(100% - 16px); ${toolbarEdge}: 8px; z-index: 3; }
         .cap-box.cap-shadow {
           text-shadow:
             0 1px 2px rgba(0, 0, 0, 0.9),
             0 1px 6px rgba(0, 0, 0, 0.55);
         }
+        /* Large text needs a softer shadow that grows with it. */
+        .cap-box.cap-shadow.cap-style-big_clock, .cap-box.cap-shadow.cap-style-big_clock_side {
+          text-shadow: 0 0.04em 0.12em rgba(0, 0, 0, 0.6), 0 0 0.6em rgba(0, 0, 0, 0.3);
+        }
+        .cap-shadow .cap-clock { text-shadow: 0 0.015em 0.06em rgba(0, 0, 0, 0.45), 0 0 0.3em rgba(0, 0, 0, 0.25); }
         .cap-icon { display: inline-block; width: 1.8em; height: 1.8em; margin: 0 0.12em 0 -0.1em; vertical-align: middle; }
         .cap-icon svg { display: block; width: 100%; height: 100%; }
         .cap-shadow .cap-icon { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
@@ -1910,8 +1934,8 @@ function createAlbumSlideshowCardClass(Base) {
       } else if (field === "current_time") {
         add(field, this._formatCurrentTime(now, cap, clockStyle));
       } else if (field === "weather") {
-        // Clock styles always show the weather as an icon and temperature.
-        add(field, this._weatherCaption(clockStyle ? { ...cap, weather_display: "icon_temperature" } : cap));
+        // Clock styles always show the weather as an icon and a short temperature.
+        add(field, this._weatherCaption(clockStyle ? { ...cap, weather_display: "icon_temperature" } : cap, clockStyle));
       } else if (field === "location") {
         if (frame.location) add(field, String(frame.location));
       } else if (field === "description") {
@@ -1956,12 +1980,12 @@ function createAlbumSlideshowCardClass(Base) {
     const today = find("current_date");
     const weather = find("weather");
     const clock = [];
-    if (style === "portal") {
-      // A large clock, then today's date and the weather on one line.
+    if (style === "big_clock") {
+      // A big clock, then today's date and the weather on one line.
       if (time) clock.push({ key: "clock", className: "", parts: [{ ...time, className: "cap-clock" }] });
       if (today || weather) clock.push({ key: "today", className: "cap-row", parts: [today, weather].filter(Boolean) });
     } else {
-      // Today's date, then a large clock with the weather beside it.
+      // Today's date, then a big clock with the weather beside it.
       if (today) clock.push(own(today));
       if (time || weather) {
         clock.push({ key: "clock", className: "cap-row cap-clock-row", parts: [
@@ -1990,12 +2014,18 @@ function createAlbumSlideshowCardClass(Base) {
     return [version || "Video", rate].filter(Boolean).join(" · ");
   }
 
-  _weatherCaption(cap) {
+  /** ``compact`` gives the temperature as a whole number of degrees, ``71°``. */
+  _weatherCaption(cap, compact = false) {
     if (typeof cap.weather_entity !== "string" || !/^(weather|sensor)\.[a-z0-9_]+$/.test(cap.weather_entity)) return "";
     const entity = this._hass?.states?.[cap.weather_entity];
     if (!entity || !entity.state || ["unknown", "unavailable"].includes(entity.state)) return "";
     const attributes = entity.attributes || {};
     const isWeather = cap.weather_entity.startsWith("weather.");
+    const degrees = (value) => `${new Intl.NumberFormat(this._locale(), { maximumFractionDigits: 0 }).format(value)}°`;
+    if (compact && !isWeather && ["°C", "°F"].includes(attributes.unit_of_measurement) &&
+      Number.isFinite(Number.parseFloat(entity.state))) {
+      return degrees(Number.parseFloat(entity.state));
+    }
     const state = this._hass.formatEntityState
       ? this._hass.formatEntityState(entity)
       : isWeather ? humanizeOption(entity.state.replace("partlycloudy", "partly cloudy"))
@@ -2003,7 +2033,7 @@ function createAlbumSlideshowCardClass(Base) {
     if (!isWeather) return state;
     let temperature = "";
     if (typeof attributes.temperature === "number" && Number.isFinite(attributes.temperature)) {
-      temperature = this._hass.formatEntityAttributeValue
+      temperature = compact ? degrees(attributes.temperature) : this._hass.formatEntityAttributeValue
         ? this._hass.formatEntityAttributeValue(entity, "temperature")
         : [new Intl.NumberFormat(this._locale(), { maximumFractionDigits: 1 }).format(attributes.temperature),
           attributes.temperature_unit || this._hass.config?.unit_system?.temperature].filter(Boolean).join(" ");
@@ -2082,12 +2112,25 @@ function createAlbumSlideshowCardClass(Base) {
       });
       region.style.justifyContent = justify[plan.h] || "flex-start";
       region.style.alignItems = align[plan.v] || "flex-end";
+      region.style.backgroundImage = visible === "live" ? this._captionScrim(plan) : "";
       const stack = region._captionStack;
       stack.style.alignItems = justify[plan.h] || "flex-start";
       this._placeCaptionChildren(stack, plan.boxes.map((box) => this._syncCaptionBox(stack, box, visible)));
       return region;
     }));
     this._layoutCaptionRegions(layer);
+  }
+
+  /** A soft shade toward a clock style's corner, as smart displays use, so
+   * white text stays readable on a bright photo. Sized with the clock. */
+  _captionScrim(plan) {
+    const clock = plan.boxes.find((box) => CLOCK_STYLES.has(box.cap.style) && box.cap.shadow);
+    if (!clock) return "";
+    const x = { left: 0, center: 50, right: 100 }[plan.h] ?? 0;
+    const y = { top: 0, center: 50, bottom: 100 }[plan.v] ?? 100;
+    const size = CLOCK_SIZES[clock.cap.size] ?? CLOCK_SIZES.medium;
+    return `radial-gradient(ellipse ${20 * size}cqmin ${13 * size}cqmin at ${x}% ${y}%, ` +
+      "rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.22) 50%, transparent)";
   }
 
   _syncCaptionBox(stack, plan, visible) {
@@ -2419,8 +2462,20 @@ const CAPTION_POSITION_OPTIONS = [
 const CAPTION_STYLE_OPTIONS = [
   { value: "stacked", label: "Stacked (one item per line)" },
   { value: "inline", label: "One line" },
-  { value: "portal", label: "Portal (large clock, then date and weather)" },
-  { value: "nest_hub", label: "Nest Hub (date, then large clock and weather)" },
+  { value: "big_clock", label: "Big clock, date and weather below" },
+  { value: "big_clock_side", label: "Big clock with weather, date above" },
+];
+
+const CAPTION_SIZE_OPTIONS = [
+  { value: "small", label: "Small" },
+  { value: "medium", label: "Medium" },
+  { value: "large", label: "Large" },
+];
+
+const CAPTION_TIME_FORMAT_OPTIONS = [
+  { value: "auto", label: "Home Assistant preference" },
+  { value: "12h", label: "12-hour" },
+  { value: "24h", label: "24-hour" },
 ];
 
 const CAPTION_WEIGHT_OPTIONS = [
@@ -2474,6 +2529,7 @@ const CAPTION_DEFAULTS = {
   show: ["date", "location"],
   position: "bottom-left",
   style: "stacked",
+  size: "medium",
   per_image: true,
   date_format: "medium",
   time_format: "auto",
@@ -2549,11 +2605,6 @@ function humanizeOption(value) {
   return String(value)
     .replace(/[_-]+/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-/** Today's date format when none is set: short for the clock styles. */
-function todayFormatDefault(style) {
-  return CLOCK_STYLES.has(style) ? "weekday_short" : CAPTION_DEFAULTS.date_format;
 }
 
 function createAlbumSlideshowCardEditorClass(Base) {
@@ -2926,22 +2977,24 @@ function createAlbumSlideshowCardEditorClass(Base) {
     if (typeof show === "string") show = show.split(/[,\s]+/).filter(Boolean);
     if (!Array.isArray(show)) show = CAPTION_DEFAULTS.show.slice();
     const style = CAPTION_STYLES.includes(c.style) ? c.style : CAPTION_DEFAULTS.style;
+    const clockStyle = CLOCK_STYLES.has(style);
     return {
       caption_enabled: enabled,
       caption_show: show,
       caption_position: c.position || CAPTION_DEFAULTS.position,
       caption_style: style,
+      caption_size: Object.hasOwn(CLOCK_SIZES, c.size) ? c.size : CAPTION_DEFAULTS.size,
       caption_per_image: c.per_image !== false,
       caption_date_format: c.date_format || CAPTION_DEFAULTS.date_format,
-      caption_current_date_format: c.current_date_format || c.date_format || todayFormatDefault(style),
+      caption_current_date_format: c.current_date_format ||
+        (clockStyle ? "weekday_short" : c.date_format || CAPTION_DEFAULTS.date_format),
       caption_time_format: c.time_format || CAPTION_DEFAULTS.time_format,
       caption_time_seconds: c.time_seconds === true,
       caption_weather_entity: c.weather_entity || "",
       caption_weather_display: c.weather_display || CAPTION_DEFAULTS.weather_display,
       caption_weather_icons: c.weather_icons || CAPTION_DEFAULTS.weather_icons,
       caption_color: c.color || CAPTION_DEFAULTS.color,
-      // Clock styles size with the card while this is left blank.
-      caption_font_size: c.font_size || (CLOCK_STYLES.has(style) ? "" : CAPTION_DEFAULTS.font_size),
+      caption_font_size: c.font_size || CAPTION_DEFAULTS.font_size,
       caption_font_weight: c.font_weight || CAPTION_DEFAULTS.font_weight,
       caption_shadow: c.shadow !== false,
     };
@@ -2960,45 +3013,47 @@ function createAlbumSlideshowCardEditorClass(Base) {
       { name: "caption_enabled", selector: { boolean: {} } },
       { name: "caption_position", selector: { select: { mode: "dropdown", options: CAPTION_POSITION_OPTIONS } } },
       { name: "caption_style", selector: { select: { mode: "dropdown", options: CAPTION_STYLE_OPTIONS } } },
-      { name: "caption_show", selector: { select: { multiple: true, reorder: true, mode: "dropdown", options: CAPTION_SHOW_OPTIONS } } },
     ];
+    const dateFormat = (name) => ({ name, selector: { select: {
+      mode: "dropdown", custom_value: true, options: CAPTION_DATE_FORMAT_OPTIONS,
+    } } });
+    const timeFields = [
+      { name: "caption_time_format", selector: { select: { mode: "dropdown", options: CAPTION_TIME_FORMAT_OPTIONS } } },
+      { name: "caption_time_seconds", selector: { boolean: {} } },
+    ];
+    if (CLOCK_STYLES.has(data.caption_style)) {
+      // The style sets the content: today's date, the time and, with a source, the weather.
+      schema.push({ name: "caption_weather_entity", selector: { entity: { filter: [{ domain: ["weather", "sensor"] }] } } });
+      if (data.caption_weather_entity.startsWith("weather.")) {
+        schema.push({ name: "caption_weather_icons", selector: { select: { mode: "dropdown", options: WEATHER_ICON_OPTIONS } } });
+      }
+      schema.push(
+        { name: "caption_size", selector: { select: { mode: "dropdown", options: CAPTION_SIZE_OPTIONS } } },
+        dateFormat("caption_current_date_format"),
+        ...timeFields,
+        { name: "caption_color", selector: { text: {} } },
+        { name: "caption_shadow", selector: { boolean: {} } },
+      );
+      return schema;
+    }
+    schema.push({ name: "caption_show", selector: { select: { multiple: true, reorder: true, mode: "dropdown", options: CAPTION_SHOW_OPTIONS } } });
     if (data.caption_show.includes("weather")) {
       schema.push({ name: "caption_weather_entity", required: true,
         selector: { entity: { filter: [{ domain: ["weather", "sensor"] }] } } });
       if (data.caption_weather_entity.startsWith("weather.")) {
-        const clockStyle = CLOCK_STYLES.has(data.caption_style);
-        // Clock styles always show the weather as an icon and temperature.
-        if (!clockStyle) {
-          schema.push({ name: "caption_weather_display", selector: { select: {
-            mode: "dropdown", options: WEATHER_DISPLAY_OPTIONS,
-          } } });
-        }
-        if (clockStyle || data.caption_weather_display === "icon_temperature") {
+        schema.push({ name: "caption_weather_display", selector: { select: {
+          mode: "dropdown", options: WEATHER_DISPLAY_OPTIONS,
+        } } });
+        if (data.caption_weather_display === "icon_temperature") {
           schema.push({ name: "caption_weather_icons", selector: { select: {
             mode: "dropdown", options: WEATHER_ICON_OPTIONS,
           } } });
         }
       }
     }
-    if (data.caption_show.includes("date")) {
-      schema.push({ name: "caption_date_format", selector: { select: {
-        mode: "dropdown", custom_value: true, options: CAPTION_DATE_FORMAT_OPTIONS,
-      } } });
-    }
-    if (data.caption_show.includes("current_date")) {
-      schema.push({ name: "caption_current_date_format", selector: { select: {
-        mode: "dropdown", custom_value: true, options: CAPTION_DATE_FORMAT_OPTIONS,
-      } } });
-    }
-    if (data.caption_show.includes("current_time")) {
-      schema.push(
-        { name: "caption_time_format", selector: { select: { mode: "dropdown", options: [
-          { value: "auto", label: "Home Assistant preference" },
-          { value: "12h", label: "12-hour" }, { value: "24h", label: "24-hour" },
-        ] } } },
-        { name: "caption_time_seconds", selector: { boolean: {} } },
-      );
-    }
+    if (data.caption_show.includes("date")) schema.push(dateFormat("caption_date_format"));
+    if (data.caption_show.includes("current_date")) schema.push(dateFormat("caption_current_date_format"));
+    if (data.caption_show.includes("current_time")) schema.push(...timeFields);
     if (data.caption_show.some((field) => !LIVE_CAPTION_FIELDS.has(field))) {
       schema.push({ name: "caption_per_image", selector: { boolean: {} } });
     }
@@ -3059,23 +3114,42 @@ function createAlbumSlideshowCardEditorClass(Base) {
     const captions = this._editorCaptions();
     if (!captions[index]) return;
     const data = { ...this._captionData(captions[index]), ...event.detail?.value };
+    // A default date format the editor only displayed stays unset when the style changes.
+    const shownToday = this._captionData(captions[index]).caption_current_date_format;
+    const explicitToday = (format) => captions[index].current_date_format != null || format !== shownToday;
+    const style = CAPTION_STYLES.includes(data.caption_style) ? data.caption_style : CAPTION_DEFAULTS.style;
+    if (CLOCK_STYLES.has(style)) {
+      // Clock styles keep only the settings they use.
+      const caption = { show: [...CLOCK_FIELDS], style };
+      if (data.caption_enabled === false) caption.enabled = false;
+      for (const field of ["position", "size", "time_format", "weather_icons", "color"]) {
+        const value = String(data[`caption_${field}`] || CAPTION_DEFAULTS[field]).trim();
+        if (value && value !== CAPTION_DEFAULTS[field]) caption[field] = value;
+      }
+      const today = String(data.caption_current_date_format || "").trim();
+      if (today && today !== "weekday_short" && explicitToday(today)) caption.current_date_format = today;
+      if (data.caption_time_seconds === true) caption.time_seconds = true;
+      if (data.caption_shadow === false) caption.shadow = false;
+      if (typeof data.caption_weather_entity === "string" && data.caption_weather_entity.trim()) {
+        caption.weather_entity = data.caption_weather_entity.trim();
+      }
+      captions[index] = caption;
+      this._saveCaptions(captions);
+      return;
+    }
     let show = data.caption_show;
     if (!Array.isArray(show)) show = typeof show === "string" ? show.split(/[,\s]+/) : [];
     const caption = { show: [...new Set(show.filter((field) => CAPTION_FIELDS.includes(field)))] };
     if (data.caption_enabled === false) caption.enabled = false;
-    for (const field of ["position", "style", "date_format", "time_format", "weather_display", "weather_icons", "color", "font_weight"]) {
+    for (const field of ["position", "style", "date_format", "time_format", "weather_display", "weather_icons", "color", "font_size", "font_weight"]) {
       const value = String(data[`caption_${field}`] || CAPTION_DEFAULTS[field]).trim();
       if (value && value !== CAPTION_DEFAULTS[field]) caption[field] = value;
     }
-    // The default size shows as 14px, or blank for clock styles; either way
-    // it stays unset so switching styles keeps each style's own default.
-    const fontSize = String(data.caption_font_size || "").trim();
-    if (fontSize && fontSize !== CAPTION_DEFAULTS.font_size) caption.font_size = fontSize;
     if (caption.show.includes("current_date") || captions[index].current_date_format != null) {
       const format = String(data.caption_current_date_format || CAPTION_DEFAULTS.date_format).trim();
-      const shown = captions[index].current_date_format == null &&
-        format === (captions[index].date_format || todayFormatDefault(captions[index].style));
-      if (!shown && format !== (caption.date_format || todayFormatDefault(caption.style))) caption.current_date_format = format;
+      if (format !== (caption.date_format || CAPTION_DEFAULTS.date_format) && explicitToday(format)) {
+        caption.current_date_format = format;
+      }
     }
     if (data.caption_per_image === false) caption.per_image = false;
     if (data.caption_shadow === false) caption.shadow = false;
@@ -3250,8 +3324,10 @@ function createAlbumSlideshowCardEditorClass(Base) {
       const item = list.children[index];
       const data = this._captionData(caption);
       const position = CAPTION_POSITION_OPTIONS.find((option) => option.value === data.caption_position)?.label || data.caption_position;
-      const fields = data.caption_show.map((field) => CAPTION_SHOW_OPTIONS.find((option) => option.value === field)?.label)
-        .filter(Boolean).join(", ") || "Empty caption";
+      const fields = CLOCK_STYLES.has(data.caption_style)
+        ? CAPTION_STYLE_OPTIONS.find((option) => option.value === data.caption_style).label
+        : data.caption_show.map((field) => CAPTION_SHOW_OPTIONS.find((option) => option.value === field)?.label)
+          .filter(Boolean).join(", ") || "Empty caption";
       const title = `${position}${data.caption_enabled ? "" : " (off)"}`;
       item.querySelector(".caption-title").textContent = title;
       item.querySelector(".caption-title").title = title;
@@ -3261,17 +3337,22 @@ function createAlbumSlideshowCardEditorClass(Base) {
       item.classList.toggle("caption-disabled", !data.caption_enabled);
       const schema = this._captionSchema(caption);
       const contentIndex = schema.findIndex((field) => field.name === "caption_show");
+      // Clock styles have no content picker; their options follow the style.
+      const split = contentIndex >= 0 ? contentIndex : schema.findIndex((field) => field.name === "caption_style") + 1;
       for (const [className, fields] of [
-        [".caption-controls", schema.slice(0, contentIndex)],
-        [".caption-options", schema.slice(contentIndex + 1)],
+        [".caption-controls", schema.slice(0, split)],
+        [".caption-options", schema.slice(contentIndex >= 0 ? split + 1 : split)],
       ]) {
         const form = item.querySelector(className);
         form.hass = this._hass;
         form.schema = fields;
         form.data = data;
       }
-      this._updateCaptionContentPicker(item.querySelector(".caption-content-selector"), index, data,
-        schema[contentIndex].selector.select);
+      const content = item.querySelector(".caption-content-selector");
+      content.hidden = contentIndex < 0;
+      if (contentIndex >= 0) {
+        this._updateCaptionContentPicker(content, index, data, schema[contentIndex].selector.select);
+      }
     });
   }
 
@@ -3324,6 +3405,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
       caption_show: "Show",
       caption_position: "Position",
       caption_style: "Style",
+      caption_size: "Size",
       caption_per_image: "Per-image captions on pairs",
       caption_date_format: "Photo date format",
       caption_current_date_format: "Today's date format",
@@ -3358,7 +3440,8 @@ function createAlbumSlideshowCardEditorClass(Base) {
       caption_per_image:
         "Use each photo's own metadata on paired slides.",
       caption_color: "CSS color, e.g. #ffffff or white.",
-      caption_font_size: "CSS size, e.g. 14px, 1.1em. Portal and Nest Hub size with the card when blank.",
+      caption_font_size: "CSS size, e.g. 14px, 1.1em.",
+      caption_size: "Follows the size of the card.",
       live_paused:
         "These control the Album Slideshow integration directly and apply everywhere this album is shown, not only this card.",
       live_pause_when_unwatched:

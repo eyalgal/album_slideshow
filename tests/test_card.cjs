@@ -1633,7 +1633,7 @@ test("caption headers show placement as title and ordered content as subtitle", 
   const items = [0, 1].map(() => {
     const nodes = { ".caption-title": {}, ".caption-meta": {}, summary: {
       setAttribute(name, value) { this[name] = value; },
-    }, ".caption-controls": {}, ".caption-options": {} };
+    }, ".caption-controls": {}, ".caption-options": {}, ".caption-content-selector": {} };
     return { nodes, classList: { toggle() {} }, querySelector: selector => nodes[selector] };
   });
   editor.shadowRoot = { querySelector: () => ({ children: items }) };
@@ -2335,7 +2335,7 @@ test("a card that still can't register after a minute logs one warning", () => {
 
 function clockCaptionCard() {
   return captionCard({ captions: [
-    { show: ["current_time", "current_date", "weather"], style: "portal", weather_entity: "weather.home" },
+    { style: "big_clock", weather_entity: "weather.home" },
     { show: ["date", "location"], position: "bottom-right", date_format: "year" },
   ] }, {
     locale: { language: "en-US" }, config: { time_zone: "UTC" },
@@ -2578,9 +2578,9 @@ test("caption styles arrange the clock, today's date and the weather", () => {
   }));
   const shape = rows => JSON.stringify(rows.map(row =>
     `${row.key}|${row.className}|${row.parts.map(part => `${part.field}${part.className ? `.${part.className}` : ""}`).join("+")}`));
-  assert.equal(shape(card._captionRows(parts, { style: "portal" })), JSON.stringify([
+  assert.equal(shape(card._captionRows(parts, { style: "big_clock" })), JSON.stringify([
     "location||location", "clock||current_time.cap-clock", "today|cap-row|current_date+weather", "date||date"]));
-  assert.equal(shape(card._captionRows(parts, { style: "nest_hub" })), JSON.stringify([
+  assert.equal(shape(card._captionRows(parts, { style: "big_clock_side" })), JSON.stringify([
     "location||location", "current_date||current_date",
     "clock|cap-row cap-clock-row|current_time.cap-clock+weather.cap-clock-weather", "date||date"]));
   assert.equal(shape(card._captionRows(parts, { style: "inline" })), JSON.stringify([
@@ -2592,38 +2592,51 @@ test("clock styles show the time without AM/PM, a short date and a weather icon"
   const card = Object.create(Card.prototype);
   card._hass = {
     locale: { language: "en-US" }, config: { time_zone: "UTC" },
-    states: { "weather.home": { state: "sunny", attributes: { temperature: 72 } } },
-    formatEntityState: () => "Sunny", formatEntityAttributeValue: () => "72 °F",
+    states: {
+      "weather.home": { state: "sunny", attributes: { temperature: 71.6 } },
+      "sensor.outdoor": { state: "21.6", attributes: { unit_of_measurement: "°C" } },
+    },
+    formatEntityState: () => "Sunny", formatEntityAttributeValue: () => "71.6 °F",
   };
   const now = new Date("2026-08-07T22:45:00Z");
-  for (const style of ["portal", "nest_hub"]) {
-    const cap = card._normalizeCaption({ show: ["current_time", "current_date", "weather"], style, weather_entity: "weather.home" });
-    const [time, today, weather] = card._captionLines({}, cap, now);
+  for (const style of ["big_clock", "big_clock_side"]) {
+    // The style sets the content, size and weights, whatever else is configured.
+    const cap = card._normalizeCaption({ show: ["location"], style, weather_entity: "weather.home", font_size: "36px", font_weight: "bold" });
+    assert.equal(JSON.stringify(cap.show), '["current_date","current_time","weather"]');
+    const [today, time, weather] = card._captionLines({}, cap, now);
     assert.equal(time, "10:45");
     assert.equal(today, "Fri, Aug 7");
     assert.equal(weather.icon, "yr/clearsky_day");
-    assert.equal(weather.text, "72 °F");
-    assert.equal(cap.font_size, vm.runInContext("CLOCK_STYLE_FONT_SIZE", context));
+    assert.equal(weather.text, "72°");
+    assert.equal(cap.font_size, "max(10px, 4cqmin)");
+    assert.equal(cap.font_weight, "normal");
   }
-  const stacked = card._normalizeCaption({ show: ["current_time", "current_date"] });
+  const large = card._normalizeCaption({ style: "big_clock", size: "large", current_date_format: "weekday", date_format: "year" });
+  assert.equal(large.font_size, "max(10px, 5.2cqmin)");
+  assert.equal(large.current_date_format, "weekday");
+  assert.equal(card._normalizeCaption({ style: "big_clock", date_format: "year" }).current_date_format, "weekday_short");
+  assert.equal(card._weatherCaption({ weather_entity: "sensor.outdoor" }, true), "22°");
+  const stacked = card._normalizeCaption({ show: ["current_time", "current_date"], size: "large" });
   assert.match(card._captionLines({}, stacked, now)[0], /^10:45\sPM$/);
   assert.equal(stacked.current_date_format, "medium");
   assert.equal(stacked.font_size, "14px");
-  const custom = card._normalizeCaption({ show: ["current_date"], style: "portal", font_size: "20px", current_date_format: "weekday" });
-  assert.equal(custom.font_size, "20px");
-  assert.equal(custom.current_date_format, "weekday");
-  assert.equal(card._normalizeCaption({ show: ["date"], style: "unknown" }).style, "stacked");
+  assert.equal(card._normalizeCaption({ show: ["date"], style: "portal" }).style, "stacked");
 });
 
 test("clock styles render their rows with the style's classes", () => withFakeDocument(() => {
   const { card, container } = clockCaptionCard();
   card.setConfig({ entity: "camera.test", captions: [
-    { show: ["current_date", "current_time", "weather"], style: "nest_hub", weather_entity: "weather.home", position: "bottom-left" },
+    { style: "big_clock_side", weather_entity: "weather.home", position: "bottom-left" },
     { show: ["location", "date"], style: "inline", position: "bottom-right", date_format: "relative" },
   ] });
   card._renderCaptions(slideCaption("Lake Tahoe"), false);
   const [clockBox, photoBox] = captionBoxes(container.children[0]);
-  assert.ok(clockBox.classList.contains("cap-style-nest_hub"));
+  assert.ok(clockBox.classList.contains("cap-style-big_clock_side"));
+  // A soft shade behind the clock, only in the layer that never fades.
+  const [liveClock, livePhoto] = container.children[0].children;
+  assert.match(liveClock.style.backgroundImage, /^radial-gradient\(ellipse 80cqmin 52cqmin at 0% 100%,/);
+  assert.equal(livePhoto.style.backgroundImage, "");
+  assert.equal(container.children[1].children[0].style.backgroundImage, "");
   const [today, clockRow] = clockBox.children;
   assert.ok(today.textContent.length > 0 && !today.classList.contains("cap-row"));
   assert.ok(clockRow.classList.contains("cap-clock-row"));
@@ -2637,28 +2650,62 @@ test("clock styles render their rows with the style's classes", () => withFakeDo
 test("the caption editor offers styles and keeps each style's defaults", () => {
   const Editor = vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", context);
   const editor = new Editor();
-  editor.setConfig({ entity: "camera.test", caption: { show: ["current_time", "current_date", "weather"], weather_entity: "weather.home" } });
+  editor.setConfig({ entity: "camera.test", caption: { show: ["date", "location"], font_size: "18px", font_weight: "bold" } });
   const field = editor._captionSchema().find(item => item.name === "caption_style");
-  assert.equal(JSON.stringify(field.selector.select.options.map(option => option.value)), '["stacked","inline","portal","nest_hub"]');
+  assert.equal(JSON.stringify(field.selector.select.options.map(option => option.value)), '["stacked","inline","big_clock","big_clock_side"]');
   assert.equal(editor._computeLabel({ name: "caption_style" }), "Style");
   let saved;
   editor.dispatchEvent = event => { saved = event.detail.config; };
-  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_style: "portal" } } });
-  assert.equal(saved.caption.style, "portal");
-  assert.equal(saved.caption.font_size, undefined);
-  assert.equal(saved.caption.current_date_format, undefined);
-  const data = editor._captionData(saved.caption);
-  assert.equal(data.caption_font_size, "");
-  assert.equal(data.caption_current_date_format, "weekday_short");
-  const names = editor._captionSchema(saved.caption).map(item => item.name);
-  assert.ok(!names.includes("caption_weather_display"));
-  assert.ok(names.includes("caption_weather_icons"));
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_style: "big_clock" } } });
+  // The style sets the content and size, so those settings are dropped.
+  assert.equal(JSON.stringify(saved.caption), '{"show":["current_date","current_time","weather"],"style":"big_clock"}');
+  assert.equal(editor._captionData(saved.caption).caption_current_date_format, "weekday_short");
+  let names = editor._captionSchema(saved.caption).map(item => item.name);
+  assert.equal(JSON.stringify(names), JSON.stringify(["caption_enabled", "caption_position", "caption_style",
+    "caption_weather_entity", "caption_size", "caption_current_date_format", "caption_time_format",
+    "caption_time_seconds", "caption_color", "caption_shadow"]));
+  assert.equal(editor._captionSchema(saved.caption).find(item => item.name === "caption_weather_entity").required, undefined);
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_weather_entity: "weather.home", caption_size: "large" } } });
+  assert.equal(saved.caption.weather_entity, "weather.home");
+  assert.equal(saved.caption.size, "large");
+  names = editor._captionSchema(saved.caption).map(item => item.name);
+  assert.ok(names.includes("caption_weather_icons") && !names.includes("caption_weather_display"));
   editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_current_date_format: "medium" } } });
   assert.equal(saved.caption.current_date_format, "medium");
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_current_date_format: "weekday_short" } } });
+  assert.equal(saved.caption.current_date_format, undefined);
   editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_style: "stacked" } } });
   assert.equal(saved.caption.style, undefined);
-  assert.equal(saved.caption.font_size, undefined);
+  assert.equal(saved.caption.size, undefined);
   assert.equal(saved.caption.current_date_format, undefined);
+  assert.equal(JSON.stringify(saved.caption.show), '["current_date","current_time","weather"]');
+});
+
+test("the caption list hides the content picker for clock styles", () => {
+  const Editor = vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", context);
+  const editor = new Editor();
+  editor.setConfig({ entity: "camera.test", captions: [
+    { style: "big_clock_side", weather_entity: "weather.home" },
+    { show: ["date"], position: "bottom-right" },
+  ] });
+  const items = [0, 1].map(() => {
+    const nodes = { ".caption-title": {}, ".caption-meta": {}, summary: { setAttribute() {} },
+      ".caption-controls": {}, ".caption-options": {}, ".caption-content-selector": {} };
+    return { nodes, classList: { toggle() {} }, querySelector: selector => nodes[selector] };
+  });
+  editor.shadowRoot = { querySelector: () => ({ children: items }) };
+  const pickers = [];
+  editor._updateCaptionContentPicker = (_content, index) => pickers.push(index);
+  editor._renderCaptionEditors();
+  const [clock, photo] = items.map(item => item.nodes);
+  assert.equal(clock[".caption-meta"].textContent, "Big clock with weather, date above");
+  assert.equal(clock[".caption-content-selector"].hidden, true);
+  assert.equal(JSON.stringify(clock[".caption-controls"].schema.map(item => item.name)),
+    '["caption_enabled","caption_position","caption_style"]');
+  assert.equal(clock[".caption-options"].schema[0].name, "caption_weather_entity");
+  assert.equal(photo[".caption-content-selector"].hidden, false);
+  assert.equal(photo[".caption-options"].schema[0].name, "caption_date_format");
+  assert.equal(JSON.stringify(pickers), "[1]");
 });
 
 // -- screen-sized frames -------------------------------------------------------
