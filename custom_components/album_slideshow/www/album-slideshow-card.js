@@ -108,6 +108,9 @@ const CLOCK_STYLES = new Set(["big_clock", "big_clock_side"]);
 const CLOCK_FIELDS = ["current_date", "current_time", "weather"];
 // Clock style text size, in percent of the card's shorter side.
 const CLOCK_SIZES = { small: 3, medium: 4, large: 5.2 };
+// The clock's weight when none is set. The date and weather follow the
+// clock's weight but never go lighter than normal.
+const CLOCK_WEIGHTS = { big_clock: "light", big_clock_side: "normal" };
 /** ``1:50`` / ``1:02:03`` for a clip length in seconds; empty otherwise. */
 function formatClipLength(seconds) {
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return "";
@@ -792,10 +795,10 @@ function createAlbumSlideshowCardClass(Base) {
         : "14px";
     let fontWeight = String(raw.font_weight || "medium").toLowerCase();
     if (!(fontWeight in CAPTION_WEIGHT_MAP)) fontWeight = "medium";
-    // Clock styles size with the card and set their own weights.
+    // Clock styles size with the card and have their own default weight.
     if (clockStyle) {
       fontSize = `max(10px, ${CLOCK_SIZES[size]}cqmin)`;
-      fontWeight = "normal";
+      if (!Object.hasOwn(CAPTION_WEIGHT_MAP, String(raw.font_weight || "").toLowerCase())) fontWeight = CLOCK_WEIGHTS[style];
     }
     return {
       show,
@@ -1979,17 +1982,18 @@ function createAlbumSlideshowCardClass(Base) {
     const time = find("current_time");
     const today = find("current_date");
     const weather = find("weather");
+    const clockTime = time && { ...time, className: "cap-clock", weight: CAPTION_WEIGHT_MAP[cap.font_weight] };
     const clock = [];
     if (style === "big_clock") {
       // A big clock, then today's date and the weather on one line.
-      if (time) clock.push({ key: "clock", className: "", parts: [{ ...time, className: "cap-clock" }] });
+      if (time) clock.push({ key: "clock", className: "", parts: [clockTime] });
       if (today || weather) clock.push({ key: "today", className: "cap-row", parts: [today, weather].filter(Boolean) });
     } else {
       // Today's date, then a big clock with the weather beside it.
       if (today) clock.push(own(today));
       if (time || weather) {
         clock.push({ key: "clock", className: "cap-row cap-clock-row", parts: [
-          time && { ...time, className: "cap-clock" },
+          clockTime,
           weather && { ...weather, className: "cap-clock-weather" },
         ].filter(Boolean) });
       }
@@ -2140,7 +2144,8 @@ function createAlbumSlideshowCardClass(Base) {
     box.style.color = cap.color;
     box.style.fontSize = cap.font_size;
     box._captionFontSize = cap.font_size;
-    box.style.fontWeight = CAPTION_WEIGHT_MAP[cap.font_weight] || 500;
+    const weight = CAPTION_WEIGHT_MAP[cap.font_weight] || 500;
+    box.style.fontWeight = CLOCK_STYLES.has(cap.style) ? Math.max(400, weight) : weight;
     box.style.textAlign = h;
     this._placeCaptionChildren(box, plan.rows.map((row) => this._syncCaptionRow(box, row, visible)));
     return box;
@@ -2152,15 +2157,18 @@ function createAlbumSlideshowCardClass(Base) {
     if (!row.className) {
       const [part] = row.parts;
       line.className = `cap-line${part.className ? ` ${part.className}` : ""}${hidden(part)}`;
+      line.style.fontWeight = part.weight ? String(part.weight) : "";
       this._setCaptionContent(line, part.content);
       return line;
     }
     line.className = `cap-line ${row.className}`;
+    line.style.fontWeight = "";
     line._captionContent = undefined;
     line._captionIcon = null;
     this._placeCaptionChildren(line, row.parts.map((part) => {
       const span = this._captionChild(line, part.field, () => document.createElement("span"));
       span.className = `cap-part${part.className ? ` ${part.className}` : ""}${hidden(part)}`;
+      span.style.fontWeight = part.weight ? String(part.weight) : "";
       this._setCaptionContent(span, part.content);
       return span;
     }));
@@ -2995,7 +3003,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
       caption_weather_icons: c.weather_icons || CAPTION_DEFAULTS.weather_icons,
       caption_color: c.color || CAPTION_DEFAULTS.color,
       caption_font_size: c.font_size || CAPTION_DEFAULTS.font_size,
-      caption_font_weight: c.font_weight || CAPTION_DEFAULTS.font_weight,
+      caption_font_weight: c.font_weight || (clockStyle ? CLOCK_WEIGHTS[style] : CAPTION_DEFAULTS.font_weight),
       caption_shadow: c.shadow !== false,
     };
   }
@@ -3029,6 +3037,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
       }
       schema.push(
         { name: "caption_size", selector: { select: { mode: "dropdown", options: CAPTION_SIZE_OPTIONS } } },
+        { name: "caption_font_weight", selector: { select: { mode: "dropdown", options: CAPTION_WEIGHT_OPTIONS } } },
         dateFormat("caption_current_date_format"),
         ...timeFields,
         { name: "caption_color", selector: { text: {} } },
@@ -3114,10 +3123,11 @@ function createAlbumSlideshowCardEditorClass(Base) {
     const captions = this._editorCaptions();
     if (!captions[index]) return;
     const data = { ...this._captionData(captions[index]), ...event.detail?.value };
-    // A default date format the editor only displayed stays unset when the style changes.
-    const shownToday = this._captionData(captions[index]).caption_current_date_format;
-    const explicitToday = (format) => captions[index].current_date_format != null || format !== shownToday;
+    // A default the editor only displayed stays unset when the style changes.
+    const before = this._captionData(captions[index]);
+    const chosen = (key, value) => captions[index][key] != null || value !== before[`caption_${key}`];
     const style = CAPTION_STYLES.includes(data.caption_style) ? data.caption_style : CAPTION_DEFAULTS.style;
+    const weight = String(data.caption_font_weight || "").trim();
     if (CLOCK_STYLES.has(style)) {
       // Clock styles keep only the settings they use.
       const caption = { show: [...CLOCK_FIELDS], style };
@@ -3126,8 +3136,9 @@ function createAlbumSlideshowCardEditorClass(Base) {
         const value = String(data[`caption_${field}`] || CAPTION_DEFAULTS[field]).trim();
         if (value && value !== CAPTION_DEFAULTS[field]) caption[field] = value;
       }
+      if (weight && weight !== CLOCK_WEIGHTS[style] && chosen("font_weight", weight)) caption.font_weight = weight;
       const today = String(data.caption_current_date_format || "").trim();
-      if (today && today !== "weekday_short" && explicitToday(today)) caption.current_date_format = today;
+      if (today && today !== "weekday_short" && chosen("current_date_format", today)) caption.current_date_format = today;
       if (data.caption_time_seconds === true) caption.time_seconds = true;
       if (data.caption_shadow === false) caption.shadow = false;
       if (typeof data.caption_weather_entity === "string" && data.caption_weather_entity.trim()) {
@@ -3141,13 +3152,14 @@ function createAlbumSlideshowCardEditorClass(Base) {
     if (!Array.isArray(show)) show = typeof show === "string" ? show.split(/[,\s]+/) : [];
     const caption = { show: [...new Set(show.filter((field) => CAPTION_FIELDS.includes(field)))] };
     if (data.caption_enabled === false) caption.enabled = false;
-    for (const field of ["position", "style", "date_format", "time_format", "weather_display", "weather_icons", "color", "font_size", "font_weight"]) {
+    for (const field of ["position", "style", "date_format", "time_format", "weather_display", "weather_icons", "color", "font_size"]) {
       const value = String(data[`caption_${field}`] || CAPTION_DEFAULTS[field]).trim();
       if (value && value !== CAPTION_DEFAULTS[field]) caption[field] = value;
     }
+    if (weight && weight !== CAPTION_DEFAULTS.font_weight && chosen("font_weight", weight)) caption.font_weight = weight;
     if (caption.show.includes("current_date") || captions[index].current_date_format != null) {
       const format = String(data.caption_current_date_format || CAPTION_DEFAULTS.date_format).trim();
-      if (format !== (caption.date_format || CAPTION_DEFAULTS.date_format) && explicitToday(format)) {
+      if (format !== (caption.date_format || CAPTION_DEFAULTS.date_format) && chosen("current_date_format", format)) {
         caption.current_date_format = format;
       }
     }

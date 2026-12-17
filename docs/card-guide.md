@@ -266,6 +266,10 @@ Each caption has a **Style** (`style`):
 | `big_clock` | A big clock, with today's date and the weather on one line below it |
 | `big_clock_side` | Today's date, then a big clock with the weather beside it |
 
+![Big clock style: a large clock with the date and weather below it, and the photo's place and date on one line](caption-big-clock.jpg)
+
+![Big clock with weather style: the date above a large clock, with the weather beside it](caption-big-clock-side.jpg)
+
 The two big clock styles always show today's date, the time and, once you pick
 a **Weather source**, the weather, so they have no content list. They show the
 time without AM or PM, today's date as a short weekday such as `Fri, Aug 7`
@@ -275,6 +279,15 @@ follows the size of the card, so the clock looks the same on a phone and on a
 wall tablet. With **Text shadow** on, a soft shade behind the clock keeps it
 readable on bright photos.
 
+![The big clock at Small, Medium and Large](caption-sizes.jpg)
+
+**Font weight** (`font_weight`) sets the clock's weight, from `light` to
+`bold`. The date and weather follow it, but never get lighter than `normal`,
+so the smaller text stays easy to read. Without a weight, **Big clock** uses a
+light clock and **Big clock with weather** a normal one.
+
+![The big clock with weather at Light, Normal and Bold](caption-weights.jpg)
+
 For the full look, add a second caption with the photo's place and date on one
 line:
 
@@ -282,6 +295,7 @@ line:
 captions:
   - style: big_clock
     size: medium
+    font_weight: light
     weather_entity: weather.home
     position: bottom-left
   - show: [location, date]

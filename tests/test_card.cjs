@@ -2600,7 +2600,7 @@ test("clock styles show the time without AM/PM, a short date and a weather icon"
   };
   const now = new Date("2026-08-07T22:45:00Z");
   for (const style of ["big_clock", "big_clock_side"]) {
-    // The style sets the content, size and weights, whatever else is configured.
+    // The style sets the content and size, whatever else is configured.
     const cap = card._normalizeCaption({ show: ["location"], style, weather_entity: "weather.home", font_size: "36px", font_weight: "bold" });
     assert.equal(JSON.stringify(cap.show), '["current_date","current_time","weather"]');
     const [today, time, weather] = card._captionLines({}, cap, now);
@@ -2609,8 +2609,10 @@ test("clock styles show the time without AM/PM, a short date and a weather icon"
     assert.equal(weather.icon, "yr/clearsky_day");
     assert.equal(weather.text, "72°");
     assert.equal(cap.font_size, "max(10px, 4cqmin)");
-    assert.equal(cap.font_weight, "normal");
+    assert.equal(cap.font_weight, "bold");
   }
+  assert.equal(card._normalizeCaption({ style: "big_clock" }).font_weight, "light");
+  assert.equal(card._normalizeCaption({ style: "big_clock_side", font_weight: "heavy" }).font_weight, "normal");
   const large = card._normalizeCaption({ style: "big_clock", size: "large", current_date_format: "weekday", date_format: "year" });
   assert.equal(large.font_size, "max(10px, 5.2cqmin)");
   assert.equal(large.current_date_format, "weekday");
@@ -2645,12 +2647,25 @@ test("clock styles render their rows with the style's classes", () => withFakeDo
   const inline = captionBoxes(container.children[1])[1].children[0];
   assert.ok(inline.classList.contains("cap-inline"));
   assert.equal(inline.children[0].textContent, "Lake Tahoe");
+  // The weight sets the clock; the date and weather follow, never lighter than normal.
+  assert.equal(clockRow.children[0].style.fontWeight, "400");
+  assert.equal(clockBox.style.fontWeight, 400);
+  for (const [style, weight, clockWeight, textWeight] of [
+    ["big_clock", undefined, "300", 400], ["big_clock", "bold", "700", 700], ["big_clock_side", "light", "300", 400],
+  ]) {
+    card.setConfig({ entity: "camera.test", captions: [{ style, font_weight: weight, weather_entity: "weather.home" }] });
+    card._renderCaptions(slideCaption("Lake Tahoe"), false);
+    const box = captionBoxes(container.children[0])[0];
+    const clock = box.descendants().find(element => element.classList.contains("cap-clock"));
+    assert.equal(clock.style.fontWeight, clockWeight);
+    assert.equal(box.style.fontWeight, textWeight);
+  }
 }));
 
 test("the caption editor offers styles and keeps each style's defaults", () => {
   const Editor = vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", context);
   const editor = new Editor();
-  editor.setConfig({ entity: "camera.test", caption: { show: ["date", "location"], font_size: "18px", font_weight: "bold" } });
+  editor.setConfig({ entity: "camera.test", caption: { show: ["date", "location"], font_size: "18px", per_image: false } });
   const field = editor._captionSchema().find(item => item.name === "caption_style");
   assert.equal(JSON.stringify(field.selector.select.options.map(option => option.value)), '["stacked","inline","big_clock","big_clock_side"]');
   assert.equal(editor._computeLabel({ name: "caption_style" }), "Style");
@@ -2660,16 +2675,27 @@ test("the caption editor offers styles and keeps each style's defaults", () => {
   // The style sets the content and size, so those settings are dropped.
   assert.equal(JSON.stringify(saved.caption), '{"show":["current_date","current_time","weather"],"style":"big_clock"}');
   assert.equal(editor._captionData(saved.caption).caption_current_date_format, "weekday_short");
+  assert.equal(editor._captionData(saved.caption).caption_font_weight, "light");
   let names = editor._captionSchema(saved.caption).map(item => item.name);
   assert.equal(JSON.stringify(names), JSON.stringify(["caption_enabled", "caption_position", "caption_style",
-    "caption_weather_entity", "caption_size", "caption_current_date_format", "caption_time_format",
-    "caption_time_seconds", "caption_color", "caption_shadow"]));
+    "caption_weather_entity", "caption_size", "caption_font_weight", "caption_current_date_format",
+    "caption_time_format", "caption_time_seconds", "caption_color", "caption_shadow"]));
   assert.equal(editor._captionSchema(saved.caption).find(item => item.name === "caption_weather_entity").required, undefined);
   editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_weather_entity: "weather.home", caption_size: "large" } } });
   assert.equal(saved.caption.weather_entity, "weather.home");
   assert.equal(saved.caption.size, "large");
   names = editor._captionSchema(saved.caption).map(item => item.name);
   assert.ok(names.includes("caption_weather_icons") && !names.includes("caption_weather_display"));
+  // Each clock style has its own default weight; a chosen weight carries over.
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_style: "big_clock_side" } } });
+  assert.equal(saved.caption.font_weight, undefined);
+  assert.equal(editor._captionData(saved.caption).caption_font_weight, "normal");
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_font_weight: "bold" } } });
+  assert.equal(saved.caption.font_weight, "bold");
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_style: "big_clock" } } });
+  assert.equal(saved.caption.font_weight, "bold");
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_font_weight: "light" } } });
+  assert.equal(saved.caption.font_weight, undefined);
   editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_current_date_format: "medium" } } });
   assert.equal(saved.caption.current_date_format, "medium");
   editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_current_date_format: "weekday_short" } } });
