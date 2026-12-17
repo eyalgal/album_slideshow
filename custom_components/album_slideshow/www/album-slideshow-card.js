@@ -1121,8 +1121,11 @@ function createAlbumSlideshowCardClass(Base) {
         .cap-inline > .cap-part + .cap-part::before { content: "\\00b7"; margin-right: 0.5em; }
         .cap-clock {
           font-size: 3em; font-weight: 300; line-height: 1;
-          letter-spacing: -0.01em; font-variant-numeric: normal;
+          letter-spacing: -0.01em; font-variant-numeric: proportional-nums;
         }
+        /* Large digits sit in from their edge; line them up with the text. */
+        .cap-align-left .cap-clock { margin-left: -0.025em; }
+        .cap-style-big_clock.cap-align-right .cap-clock { margin-right: -0.025em; }
         .cap-style-big_clock_side .cap-clock { font-weight: 400; }
         .cap-style-big_clock .cap-row { column-gap: 0.7em; }
         .cap-clock-row { flex-wrap: nowrap; column-gap: 0.35em; }

@@ -2486,6 +2486,12 @@ test("the new photo is layered above the held old one", () => {
   assert.doesNotMatch(source, /will-change: opacity, transform, clip-path/);
 });
 
+test("the big clock lines up with the text beside it", () => {
+  // Roboto's default digits are all one width, which leaves a gap before a 1.
+  assert.match(source, /\.cap-clock \{[^}]*font-variant-numeric: proportional-nums;/);
+  assert.match(source, /\.cap-align-left \.cap-clock \{ margin-left: -0\.025em; \}/);
+});
+
 test("a contained photo of another shape keeps the plain cross-fade", () => {
   const timers = useFakeTimers();
   try {

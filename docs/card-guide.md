@@ -266,10 +266,6 @@ Each caption has a **Style** (`style`):
 | `big_clock` | A big clock, with today's date and the weather on one line below it |
 | `big_clock_side` | Today's date, then a big clock with the weather beside it |
 
-![Big clock style: a large clock with the date and weather below it, and the photo's place and date on one line](caption-big-clock.jpg)
-
-![Big clock with weather style: the date above a large clock, with the weather beside it](caption-big-clock-side.jpg)
-
 The two big clock styles always show today's date, the time and, once you pick
 a **Weather source**, the weather, so they have no content list. They show the
 time without AM or PM, today's date as a short weekday such as `Fri, Aug 7`
