@@ -33,7 +33,7 @@
  *                           # allows it, falling back to that button.
  */
 
-const VERSION = "1.18.2";
+const VERSION = "1.19.0";
 
 const ANIMATED_TRANSITIONS = [
   "fade",
@@ -57,6 +57,10 @@ const FIT_MODES = new Set(["auto", "cover", "contain"]);
 // "Pause when not viewed" can hold the slideshow when nobody is looking.
 // Matches VIEWER_HEARTBEAT_SECONDS in const.py.
 const VIEWER_HEARTBEAT_MS = 20000;
+
+// Frames are requested at the card's size through Home Assistant's camera
+// proxy, rounded up to one of these widths so few distinct URLs are cached.
+const IMAGE_WIDTH_STEPS = [640, 960, 1280, 1600, 1920, 2560, 3200, 3840];
 
 const PHOTO_CONTROL_OPTIONS = [
   { value: "off", label: "Off" },
@@ -97,6 +101,16 @@ const CAPTION_FIELDS = [
   "filename", "path", "video_duration", "video_version", "current_date", "current_time", "weather",
 ];
 const LIVE_CAPTION_FIELDS = new Set(["current_date", "current_time", "weather"]);
+// ``stacked`` puts each field on its own line and ``inline`` joins them on one
+// line. The clock styles show a big clock with today's date and the weather.
+const CAPTION_STYLES = ["stacked", "inline", "big_clock", "big_clock_side"];
+const CLOCK_STYLES = new Set(["big_clock", "big_clock_side"]);
+const CLOCK_FIELDS = ["current_date", "current_time", "weather"];
+// Clock style text size, in percent of the card's shorter side.
+const CLOCK_SIZES = { small: 3, medium: 4, large: 5.2 };
+// The clock's weight when none is set. The date and weather follow the
+// clock's weight but never go lighter than normal.
+const CLOCK_WEIGHTS = { big_clock: "light", big_clock_side: "normal" };
 /** ``1:50`` / ``1:02:03`` for a clip length in seconds; empty otherwise. */
 function formatClipLength(seconds) {
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return "";
@@ -111,6 +125,15 @@ function formatClipLength(seconds) {
 function soundButtonCorner(captionPositions, toolbarCorner) {
   const taken = new Set([...captionPositions, toolbarCorner]);
   return ["top-left", "top-right", "bottom-left", "bottom-right"].find((corner) => !taken.has(corner)) ?? "top-left";
+}
+
+/** What a transition animates, for ``will-change`` while a swap runs. */
+function transitionWillChange(transition) {
+  if (transition === "fade") return "opacity";
+  if (transition === "zoom") return "opacity, transform";
+  if (transition.startsWith("slide")) return "transform";
+  if (transition.startsWith("wipe")) return "clip-path";
+  return "";
 }
 
 const CAPTION_POSITIONS = new Set([
@@ -184,6 +207,7 @@ const DATE_FORMAT_PRESETS = {
   month_year: { year: "numeric", month: "long" },
   year: { year: "numeric" },
   weekday: { weekday: "long", year: "numeric", month: "long", day: "numeric" },
+  weekday_short: { weekday: "short", month: "short", day: "numeric" },
 };
 
 /** Identify album_slideshow camera entities by their distinctive
@@ -746,9 +770,13 @@ function createAlbumSlideshowCardClass(Base) {
     if (raw === true) raw = {};
     if (typeof raw !== "object") return null;
     if (raw.enabled === false) return null;
+    const style = CAPTION_STYLES.includes(raw.style) ? raw.style : "stacked";
+    const clockStyle = CLOCK_STYLES.has(style);
     let show = raw.show;
     if (typeof show === "string") show = show.split(/[,\s]+/);
     if (!Array.isArray(show)) show = ["date", "location"];
+    // A clock style always shows the date, the time and, with a source, the weather.
+    if (clockStyle) show = CLOCK_FIELDS;
     show = show
       .map((s) => String(s).toLowerCase().trim())
       .filter((s) => CAPTION_FIELDS.includes(s));
@@ -756,22 +784,32 @@ function createAlbumSlideshowCardClass(Base) {
     if (show.length === 0) return null;
     let position = String(raw.position || "bottom-left").toLowerCase();
     if (!CAPTION_POSITIONS.has(position)) position = "bottom-left";
+    const size = Object.hasOwn(CLOCK_SIZES, raw.size) ? raw.size : "medium";
     const color =
       typeof raw.color === "string" && raw.color.trim()
         ? raw.color.trim()
         : "#ffffff";
-    const fontSize =
+    let fontSize =
       typeof raw.font_size === "string" && raw.font_size.trim()
         ? raw.font_size.trim()
         : "14px";
     let fontWeight = String(raw.font_weight || "medium").toLowerCase();
     if (!(fontWeight in CAPTION_WEIGHT_MAP)) fontWeight = "medium";
+    // Clock styles size with the card and have their own default weight.
+    if (clockStyle) {
+      fontSize = `max(10px, ${CLOCK_SIZES[size]}cqmin)`;
+      if (!Object.hasOwn(CAPTION_WEIGHT_MAP, String(raw.font_weight || "").toLowerCase())) fontWeight = CLOCK_WEIGHTS[style];
+    }
     return {
       show,
       position,
+      style,
+      size,
       per_image: raw.per_image !== false,
       date_format: raw.date_format != null ? String(raw.date_format) : "medium",
-      current_date_format: String(raw.current_date_format ?? raw.date_format ?? "medium"),
+      current_date_format: clockStyle
+        ? String(raw.current_date_format ?? "weekday_short")
+        : String(raw.current_date_format ?? raw.date_format ?? "medium"),
       time_format: ["auto", "12h", "24h"].includes(raw.time_format) ? raw.time_format : "auto",
       time_seconds: raw.time_seconds === true,
       weather_entity: typeof raw.weather_entity === "string" && /^(weather|sensor)\.[a-z0-9_]+$/.test(raw.weather_entity.trim())
@@ -796,7 +834,10 @@ function createAlbumSlideshowCardClass(Base) {
     } else {
       this._setupPhotoControlsReveal();
     }
-    this._captionResizeObserver ??= new ResizeObserver(() => this._fitCaptions());
+    this._captionResizeObserver ??= new ResizeObserver(() => {
+      this._fitCaptions();
+      this._checkImageSize();
+    });
     this._captionResizeObserver.observe(this);
     this._onVisibilityChange ??= () => this._syncViewerHeartbeat();
     globalThis.document?.addEventListener?.("visibilitychange", this._onVisibilityChange);
@@ -815,6 +856,8 @@ function createAlbumSlideshowCardClass(Base) {
     this._controlsReveal = null;
     clearTimeout(this._holdSwapTimer);
     this._holdSwapTimer = null;
+    clearTimeout(this._pendingSwap?.timer);
+    this._pendingSwap = null;
     this._loadGeneration += 1;
     this._lastFrameId = null;
     this._lastEntityPicture = null;
@@ -829,7 +872,7 @@ function createAlbumSlideshowCardClass(Base) {
     this._syncViewerHeartbeat();
     if (this._captionData && this._captionConfigs().some((cap) => cap.show.includes("weather") && cap.weather_entity &&
       (previous?.states?.[cap.weather_entity] !== hass.states?.[cap.weather_entity] || previous?.locale !== hass.locale ||
-        (cap.weather_display === "icon_temperature" &&
+        ((cap.weather_display === "icon_temperature" || CLOCK_STYLES.has(cap.style)) &&
           previous?.states?.["sun.sun"]?.state !== hass.states?.["sun.sun"]?.state)))) {
       this._renderCaptions(this._captionData, false);
     }
@@ -869,11 +912,45 @@ function createAlbumSlideshowCardClass(Base) {
     return { fit: "cover", blurBackdrop: false };
   }
 
+  /** The width step that covers the card on screen: ``null`` before layout,
+   * ``Infinity`` when the card is wider than the largest step. */
+  _currentImageStep() {
+    const width = this.clientWidth;
+    const height = this.clientHeight;
+    if (!(width > 0 && height > 0)) return null;
+    const scale = Math.min(Math.max(globalThis.devicePixelRatio || 1, 1), 3);
+    return IMAGE_WIDTH_STEPS.find((step) => step >= width * scale) ?? Infinity;
+  }
+
+  /** Size to request from Home Assistant's camera proxy, which scales the
+   * frame down to at least this size. ``null`` asks for the full frame. */
+  _imageRequestSize() {
+    const step = this._currentImageStep();
+    if (step === null) return null;
+    this._imageWidthStep = step;
+    if (!Number.isFinite(step)) return null;
+    return { width: step, height: Math.ceil((step * this.clientHeight) / this.clientWidth) };
+  }
+
+  /** Reload the photo on screen when the card grows past its image size. */
+  _checkImageSize() {
+    const step = this._currentImageStep();
+    if (step === null || this._imageWidthStep === undefined || step <= this._imageWidthStep) return;
+    if (!this._displayedPhotoIds?.length) return;
+    this._lastFrameId = null;
+    this._lastEntityPicture = null;
+    this._maybeSwap();
+  }
+
   _renderShell() {
     const c = this._config;
     clearTimeout(this._captionClockTimer);
     this._captionClockTimer = null;
     this._captionData = null;
+    this._captionLayers = null;
+    clearTimeout(this._pendingSwap?.timer);
+    this._pendingSwap = null;
+    this._blurShowing = false;
     this._cancelControlNavigation();
     this._controlsReveal?.dispose();
     this._controlsReveal = null;
@@ -914,6 +991,9 @@ function createAlbumSlideshowCardClass(Base) {
           background: ${stageBg};
           border-radius: inherit;
           overflow: hidden;
+          /* Own stacking order below; caption sizes can follow the card. */
+          z-index: 0;
+          container-type: size;
           ${c.photo_controls === "on_demand" ? "-webkit-touch-callout: none; user-select: none;" : ""}
         }
         .blur-bg {
@@ -924,11 +1004,15 @@ function createAlbumSlideshowCardClass(Base) {
           object-fit: cover;
           filter: blur(24px) brightness(var(--album-slideshow-blur-brightness, 0.75));
           opacity: 0;
+          z-index: 0;
           transition: opacity ${c.duration}ms ${c.easing};
           pointer-events: none;
           user-select: none;
         }
-        .blur-bg.show { opacity: 1; }
+        .blur-bg.show { opacity: 1; z-index: 1; }
+        /* The old backdrop stays under the new one until it has faded in. */
+        .blur-bg.hold { opacity: 1; }
+        .blur-bg:not(.show), .blur-bg.snap { transition: none; }
         .layer {
           position: absolute;
           inset: 0;
@@ -936,7 +1020,7 @@ function createAlbumSlideshowCardClass(Base) {
           height: 100%;
           object-fit: cover;
           opacity: 0;
-          will-change: opacity, transform, clip-path;
+          z-index: 2;
           transition:
             opacity ${c.duration}ms ${c.easing},
             transform ${c.duration}ms ${c.easing},
@@ -948,7 +1032,7 @@ function createAlbumSlideshowCardClass(Base) {
         }
         .layer.fit-cover { object-fit: cover; }
         .layer.fit-contain { object-fit: contain; }
-        .layer.show { opacity: 1; }
+        .layer.show { opacity: 1; z-index: 3; }
         .video {
           position: absolute;
           inset: 0;
@@ -956,6 +1040,7 @@ function createAlbumSlideshowCardClass(Base) {
           height: 100%;
           object-fit: cover;
           opacity: 0;
+          z-index: 4;
           transition: opacity ${c.duration}ms ${c.easing};
           pointer-events: none;
         }
@@ -981,19 +1066,30 @@ function createAlbumSlideshowCardClass(Base) {
         .placeholder {
           position: absolute;
           inset: 0;
+          z-index: 6;
           display: grid;
           place-items: center;
           color: var(--secondary-text-color, rgba(255, 255, 255, 0.5));
           font-size: 0.85rem;
-          font-family: var(--paper-font-body1_-_font-family, sans-serif);
+          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, sans-serif));
         }
         .captions {
           position: absolute;
           inset: 0;
+          z-index: 5;
           pointer-events: none;
-          opacity: 1;
+        }
+        /* Live captions (clock, date, weather) sit in one layer that never
+           fades; photo captions cross-fade between layers. Each layer holds
+           the other kind's text hidden, so both lay out the same way. */
+        .cap-layer {
+          position: absolute;
+          inset: 0;
           transition: opacity ${c.duration}ms ${c.easing};
         }
+        .cap-layer.cap-enter { opacity: 0; transition: none; }
+        .cap-layer.cap-exit { opacity: 0; }
+        .cap-ph { visibility: hidden; }
         .cap-region {
           position: absolute;
           display: flex;
@@ -1012,19 +1108,39 @@ function createAlbumSlideshowCardClass(Base) {
           overflow: hidden;
           overflow-wrap: anywhere;
           line-height: 1.25;
-          font-family: var(--paper-font-body1_-_font-family, sans-serif);
+          font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, sans-serif));
         }
         .cap-stack {
           display: flex; flex-direction: column; gap: 4px;
           max-width: 100%; max-height: 100%; min-width: 0; overflow: hidden;
         }
         .cap-line { font-weight: inherit; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+        .cap-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.5em; }
+        .cap-align-center .cap-row { justify-content: center; }
+        .cap-align-right .cap-row { justify-content: flex-end; }
+        .cap-inline > .cap-part + .cap-part::before { content: "\\00b7"; margin-right: 0.5em; }
+        .cap-clock {
+          font-size: 3em; font-weight: 300; line-height: 1;
+          letter-spacing: -0.01em; font-variant-numeric: normal;
+        }
+        .cap-style-big_clock_side .cap-clock { font-weight: 400; }
+        .cap-style-big_clock .cap-row { column-gap: 0.7em; }
+        .cap-clock-row { flex-wrap: nowrap; column-gap: 0.35em; }
+        .cap-clock-weather { font-size: 1.3em; }
+        .cap-style-big_clock .cap-icon, .cap-style-big_clock_side .cap-icon {
+          width: 1.3em; height: 1.3em; margin: -0.15em 0.2em -0.15em 0;
+        }
         #photo-controls { position: absolute; right: 8px; max-width: calc(100% - 16px); ${toolbarEdge}: 8px; z-index: 3; }
         .cap-box.cap-shadow {
           text-shadow:
             0 1px 2px rgba(0, 0, 0, 0.9),
             0 1px 6px rgba(0, 0, 0, 0.55);
         }
+        /* Large text needs a softer shadow that grows with it. */
+        .cap-box.cap-shadow.cap-style-big_clock, .cap-box.cap-shadow.cap-style-big_clock_side {
+          text-shadow: 0 0.04em 0.12em rgba(0, 0, 0, 0.6), 0 0 0.6em rgba(0, 0, 0, 0.3);
+        }
+        .cap-shadow .cap-clock { text-shadow: 0 0.015em 0.06em rgba(0, 0, 0, 0.45), 0 0 0.3em rgba(0, 0, 0, 0.25); }
         .cap-icon { display: inline-block; width: 1.8em; height: 1.8em; margin: 0 0.12em 0 -0.1em; vertical-align: middle; }
         .cap-icon svg { display: block; width: 100%; height: 100%; }
         .cap-shadow .cap-icon { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
@@ -1160,6 +1276,12 @@ function createAlbumSlideshowCardClass(Base) {
       .layer.t-zoom.enter { opacity: 0; transform: scale(1.05); }
       .layer.t-zoom.show { opacity: 1; transform: scale(1); }
       .layer.t-zoom.exit { opacity: 0; transform: scale(1); }
+
+      /* Fade and zoom bring the new photo in over the old one, which holds
+         still underneath, so the picture never dims mid-way. */
+      .layer.exit.hold { opacity: 1; transition: none; }
+      /* The enter pose and the cleanup after a transition are instant. */
+      .layer:not(.show):not(.exit), .layer.snap { transition: none; }
     `;
   }
 
@@ -1255,6 +1377,8 @@ function createAlbumSlideshowCardClass(Base) {
       const sep = url.includes("?") ? "&" : "?";
       url = `${url}${sep}_frame=${frameId}`;
     }
+    const size = this._imageRequestSize();
+    if (size) url = `${url}${url.includes("?") ? "&" : "?"}width=${size.width}&height=${size.height}`;
     const { fit, blurBackdrop } = this._resolvedFit(attrs);
     // Snapshot the caption-relevant attributes now so the overlay swaps
     // in lockstep with the image it describes (state may advance again
@@ -1305,10 +1429,14 @@ function createAlbumSlideshowCardClass(Base) {
     for (const id of ["a", "b", "blur-a", "blur-b"]) {
       const image = this.shadowRoot.getElementById(id);
       image.removeAttribute("src");
-      image.classList.remove("show", "exit", "enter");
+      image.classList.remove("show", "exit", "enter", "hold");
     }
+    clearTimeout(this._pendingSwap?.timer);
+    this._pendingSwap = null;
+    this._blurShowing = false;
     this._stopVideo();
     this.shadowRoot.getElementById("captions").replaceChildren();
+    this._captionLayers = null;
     this._refreshPhotoControls(this._hass.states[this._config.entity]?.attributes || {});
   }
 
@@ -1466,9 +1594,6 @@ function createAlbumSlideshowCardClass(Base) {
 
   _performSwap(url, fit, blurBackdrop, captionData, samePhoto = false) {
     const root = this.shadowRoot;
-    const placeholder = root.getElementById("placeholder");
-    if (placeholder) placeholder.remove();
-
     const a = root.getElementById("a");
     const b = root.getElementById("b");
     const blurA = root.getElementById("blur-a");
@@ -1478,17 +1603,13 @@ function createAlbumSlideshowCardClass(Base) {
     const showingBlur = this._showing === "a" ? blurA : blurB;
     const hiddenBlur = this._showing === "a" ? blurB : blurA;
 
-    // Apply fit class to both layers (cheap; idempotent).
-    for (const el of [a, b]) {
-      el.classList.remove("fit-cover", "fit-contain");
-      el.classList.add(fit === "contain" ? "fit-contain" : "fit-cover");
-    }
-
     const transition = samePhoto ? "fade" : this._pickTransition();
     const transitionClass = `t-${transition}`;
 
     // First frame: no animation, just place the image and reveal.
     if (!showing.src) {
+      root.getElementById("placeholder")?.remove();
+      this._applyFit(a, b, fit);
       showing.src = url;
       hidden.src = url;
       showing.classList.add(transitionClass, "show");
@@ -1498,11 +1619,40 @@ function createAlbumSlideshowCardClass(Base) {
         hiddenBlur.src = url;
         showingBlur.classList.add("show");
       }
+      this._blurShowing = blurBackdrop;
       this._currentTransition = transitionClass;
       this._renderCaptions(captionData, false);
       return;
     }
 
+    // A transition still running ends at once, so the layer loaded next is
+    // out of sight. The photo decodes in that layer before anything moves:
+    // a slow device starts the transition a little later instead of
+    // stuttering through its first frames.
+    this._settleSwap();
+    const generation = this._loadGeneration;
+    hidden.src = url;
+    if (blurBackdrop) hiddenBlur.src = url;
+    if (hidden.style) hidden.style.willChange = transitionWillChange(transition);
+    const begin = () => {
+      if (generation !== this._loadGeneration) return;
+      this._beginSwap({ a, b, showing, hidden, showingBlur, hiddenBlur, fit, blurBackdrop, captionData, transition, transitionClass });
+    };
+    const decoded = typeof hidden.decode === "function" ? hidden.decode() : null;
+    if (decoded && typeof decoded.then === "function") decoded.catch(() => {}).then(begin);
+    else begin();
+  }
+
+  _applyFit(a, b, fit) {
+    for (const el of [a, b]) {
+      el.classList.remove("fit-cover", "fit-contain");
+      el.classList.add(fit === "contain" ? "fit-contain" : "fit-cover");
+    }
+  }
+
+  _beginSwap({ a, b, showing, hidden, showingBlur, hiddenBlur, fit, blurBackdrop, captionData, transition, transitionClass }) {
+    this.shadowRoot.getElementById("placeholder")?.remove();
+    this._applyFit(a, b, fit);
     // Drop the previous transition class from both layers before applying
     // the new one. Keeps the class list bounded under "random" mode.
     if (this._currentTransition && this._currentTransition !== transitionClass) {
@@ -1510,9 +1660,13 @@ function createAlbumSlideshowCardClass(Base) {
       b.classList.remove(this._currentTransition);
     }
     this._currentTransition = transitionClass;
+    // Fade and zoom bring the new photo in over the old one, which holds
+    // still underneath. A contained photo of another shape would show the
+    // old one around it, so that keeps the plain cross-fade.
+    const hold = (transition === "fade" || transition === "zoom") &&
+      (fit !== "contain" || this._sameShape(hidden, showing));
 
-    hidden.src = url;
-    hidden.classList.remove("show", "exit", "enter");
+    hidden.classList.remove("show", "exit", "enter", "hold");
     hidden.classList.add(transitionClass, "enter");
     // Force a layout flush so the browser sees the "enter" pose before
     // we transition to "show".
@@ -1521,72 +1675,143 @@ function createAlbumSlideshowCardClass(Base) {
     hidden.classList.remove("enter");
     hidden.classList.add("show");
 
-    showing.classList.remove("show", "enter");
+    showing.classList.remove("show", "enter", "hold");
     showing.classList.add(transitionClass, "exit");
+    if (hold) showing.classList.add("hold");
+    else if (showing.style) showing.style.willChange = transitionWillChange(transition);
 
     // Blurred backdrop layer (only used when fill_mode resolves to blur).
+    // The old one also holds under the new one while it fades in.
+    hiddenBlur.classList.remove("hold");
+    showingBlur.classList.remove("show");
     if (blurBackdrop) {
-      hiddenBlur.src = url;
       hiddenBlur.classList.add("show");
-      showingBlur.classList.remove("show");
+      if (this._blurShowing) showingBlur.classList.add("hold");
     } else {
-      showingBlur.classList.remove("show");
       hiddenBlur.classList.remove("show");
     }
+    this._blurShowing = blurBackdrop;
 
     this._showing = this._showing === "a" ? "b" : "a";
 
-    // Cross-fade the caption overlay in time with the image it describes.
+    // Cross-fade the photo captions in time with the image they describe.
     this._renderCaptions(captionData, true);
 
-    // Cleanup the .exit class after the animation so it doesn't fight the
-    // next swap. Slightly longer than the duration to be safe.
-    const dur = this._config.duration + 50;
-    setTimeout(() => {
-      showing.classList.remove("exit");
-    }, dur);
+    // The old layer goes once the new one has fully arrived. The timer only
+    // covers a transitionend that never comes (an interrupted transition).
+    const swap = { incoming: hidden, outgoing: showing, incomingBlur: hiddenBlur, outgoingBlur: showingBlur };
+    swap.onEnd = (event) => {
+      if (event.target === hidden) this._finishSwap(swap);
+    };
+    hidden.addEventListener?.("transitionend", swap.onEnd);
+    const duration = transition === "none" ? 0 : this._config.duration;
+    swap.timer = setTimeout(() => this._finishSwap(swap), duration && Math.max(2 * duration, duration + 1000));
+    this._pendingSwap = swap;
+  }
+
+  /** Drop the old layer after a transition. ``snap`` first jumps a transition
+   * that is still running to its end, when the next photo is already due. */
+  _finishSwap(swap, snap = false) {
+    if (!swap || this._pendingSwap !== swap) return;
+    this._pendingSwap = null;
+    clearTimeout(swap.timer);
+    swap.incoming.removeEventListener?.("transitionend", swap.onEnd);
+    if (snap) {
+      for (const element of [swap.incoming, swap.incomingBlur]) element.classList.add("snap");
+      // eslint-disable-next-line no-unused-expressions
+      swap.incoming.offsetWidth;
+      for (const element of [swap.incoming, swap.incomingBlur]) element.classList.remove("snap");
+    }
+    swap.outgoing.classList.remove("exit", "hold");
+    swap.outgoingBlur.classList.remove("hold");
+    for (const element of [swap.incoming, swap.outgoing]) {
+      if (element.style) element.style.willChange = "";
+    }
+  }
+
+  _settleSwap() {
+    this._finishSwap(this._pendingSwap, true);
+  }
+
+  /** Whether two decoded images have the same proportions. */
+  _sameShape(first, second) {
+    const ratio = (image) => (image.naturalWidth > 0 && image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : null);
+    const [one, two] = [ratio(first), ratio(second)];
+    return one !== null && two !== null && Math.abs(one - two) < 0.01;
   }
 
   _renderCaptions(captionData, fade) {
     clearTimeout(this._captionClockTimer);
     this._captionClockTimer = null;
     this._captionData = captionData;
-    const captions = this._captionConfigs();
     const container =
       this.shadowRoot && this.shadowRoot.getElementById("captions");
     if (!container) return;
-    container.innerHTML = "";
-    if (!captions.length || !captionData) return;
-
-    const frames = this._buildCaptionFrames(captionData);
-    const orientation = captionData.pair_orientation;
-    for (const cap of captions) {
-      const isPair = cap.per_image && cap.show.some((field) => !LIVE_CAPTION_FIELDS.has(field)) && frames.length >= 2 &&
-        (orientation === "horizontal" || orientation === "vertical");
-      if (isPair) {
-        this._addCaptionRegion(container, frames[0], cap, orientation, 0);
-        this._addCaptionRegion(container, frames[1], cap, orientation, 1);
-      } else {
-        this._addCaptionRegion(container, frames[0], cap, null, 0);
-      }
+    if (!this._captionConfigs().length || !captionData) {
+      container.replaceChildren();
+      this._captionLayers = null;
+      return;
     }
-    this._layoutCaptionRegions(container);
+    const plan = this._captionPlan(captionData);
+    let layers = this._captionLayers;
+    if (layers?.container !== container) {
+      layers = { container, live: this._captionLayer("cap-live"), photo: this._captionLayer("cap-photo"), signature: null };
+      container.replaceChildren(layers.live, layers.photo);
+      this._captionLayers = layers;
+    }
+    // The clock, today's date and weather update in place and never fade.
+    this._syncCaptionLayer(layers.live, plan, "live");
+    const signature = this._photoCaptionSignature(plan);
+    if (fade && layers.signature !== null && signature !== layers.signature) {
+      this._crossFadeCaptions(layers, plan);
+    } else {
+      this._syncCaptionLayer(layers.photo, plan, "photo");
+    }
+    layers.signature = signature;
     this._fitCaptions();
     this._scheduleCaptionClock();
+  }
 
-    // Fade the new caption in alongside the image cross-fade. On the very
-    // first frame (fade=false) just show it immediately.
-    if (fade && container.firstChild) {
-      container.style.opacity = "0";
-      // Two RAFs so the browser registers the 0 before transitioning to 1.
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          container.style.opacity = "1";
-        });
-      });
-    } else {
-      container.style.opacity = "1";
+  _captionLayer(className) {
+    const layer = document.createElement("div");
+    layer.className = `cap-layer ${className}`;
+    return layer;
+  }
+
+  /** Fade the previous photo captions out while the new ones fade in. */
+  _crossFadeCaptions(layers, plan) {
+    // After a quick run of slides, only the latest fade continues.
+    for (const layer of [...layers.container.children]) {
+      if (layer._captionLeaving) layer.remove();
     }
+    const old = layers.photo;
+    const next = this._captionLayer("cap-photo cap-enter");
+    this._syncCaptionLayer(next, plan, "photo");
+    layers.container.appendChild(next);
+    layers.photo = next;
+    old._captionLeaving = true;
+    old.classList.remove("cap-enter");
+    old.classList.add("cap-exit");
+    // eslint-disable-next-line no-unused-expressions
+    next.offsetWidth;
+    next.classList.remove("cap-enter");
+    const done = () => {
+      clearTimeout(timer);
+      old.removeEventListener?.("transitionend", onEnd);
+      old.remove();
+    };
+    const onEnd = (event) => {
+      if (event.target === old) done();
+    };
+    old.addEventListener?.("transitionend", onEnd);
+    const timer = setTimeout(done, this._config.duration + 1000);
+  }
+
+  /** The photo text and layout of a caption plan; unchanged text doesn't fade. */
+  _photoCaptionSignature(regions) {
+    return JSON.stringify(regions.map((region) => [region.anchorX, region.anchorY, region.orientation, region.half,
+      region.boxes.map((box) => [box.index, box.rows.map((row) => [row.key, row.parts.map((part) =>
+        (part.kind === "photo" ? [part.field, part.content] : part.field))])])]));
   }
 
   _captionConfigs() {
@@ -1692,51 +1917,94 @@ function createAlbumSlideshowCardClass(Base) {
   }
 
   _captionLines(frame, cap, now = new Date()) {
-    const lines = [];
+    return this._captionParts(frame, cap, now).map((part) => part.content);
+  }
+
+  /** The caption's fields that have a value, in order, as ``{ field, kind,
+   * content }``. ``kind`` is ``live`` for the clock, today's date and the
+   * weather, which change on their own, and ``photo`` for the rest. */
+  _captionParts(frame, cap, now = new Date()) {
+    const parts = [];
+    const add = (field, content) => {
+      if (content) parts.push({ field, kind: LIVE_CAPTION_FIELDS.has(field) ? "live" : "photo", content });
+    };
+    const clockStyle = CLOCK_STYLES.has(cap.style);
     for (const field of cap.show) {
       if (field === "date") {
-        const txt = this._formatDate(frame.captured_at, cap.date_format);
-        if (txt) lines.push(txt);
+        add(field, this._formatDate(frame.captured_at, cap.date_format));
       } else if (field === "current_date") {
-        lines.push(this._formatDate(now.toISOString(), cap.current_date_format ?? cap.date_format, this._hass?.config?.time_zone));
+        add(field, this._formatDate(now.toISOString(), cap.current_date_format ?? cap.date_format, this._hass?.config?.time_zone));
       } else if (field === "current_time") {
-        lines.push(this._formatCurrentTime(now, cap));
+        add(field, this._formatCurrentTime(now, cap, clockStyle));
       } else if (field === "weather") {
-        const weather = this._weatherCaption(cap);
-        if (weather) lines.push(weather);
+        // Clock styles always show the weather as an icon and a short temperature.
+        add(field, this._weatherCaption(clockStyle ? { ...cap, weather_display: "icon_temperature" } : cap, clockStyle));
       } else if (field === "location") {
-        if (frame.location) lines.push(String(frame.location));
+        if (frame.location) add(field, String(frame.location));
       } else if (field === "description") {
-        if (frame.description) lines.push(String(frame.description));
+        if (frame.description) add(field, String(frame.description));
       } else if (field === "filename" || field === "path") {
-        if (typeof frame[field] === "string" && frame[field].trim()) lines.push(frame[field].trim());
+        if (typeof frame[field] === "string") add(field, frame[field].trim());
       } else if (field === "video_duration") {
-        const length = formatClipLength(frame.video_duration);
-        if (length) lines.push(length);
+        add(field, formatClipLength(frame.video_duration));
       } else if (field === "video_version") {
-        const version = this._videoVersionCaption(frame);
-        if (version) lines.push(version);
+        add(field, this._videoVersionCaption(frame));
       } else if (field === "camera") {
         const make = typeof frame.camera_make === "string" ? frame.camera_make.trim() : "";
         const model = typeof frame.camera_model === "string" ? frame.camera_model.trim() : "";
-        const camera = make && model.toLowerCase().startsWith(make.toLowerCase())
-          ? model : [make, model].filter(Boolean).join(" ");
-        if (camera) lines.push(camera);
+        add(field, make && model.toLowerCase().startsWith(make.toLowerCase())
+          ? model : [make, model].filter(Boolean).join(" "));
       } else if (field === "camera_make" || field === "camera_model") {
-        if (typeof frame[field] === "string" && frame[field].trim()) lines.push(frame[field].trim());
+        if (typeof frame[field] === "string") add(field, frame[field].trim());
       } else if (CAMERA_CAPTION_FIELDS.includes(field)) {
         const value = frame[field];
         if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) continue;
         const formatted = new Intl.NumberFormat(this._locale(), { maximumFractionDigits: 3 }).format(value);
-        if (field === "focal_length_mm") lines.push(`${formatted} mm`);
-        else if (field === "aperture_f_number") lines.push(`f/${formatted}`);
-        else if (field === "iso") lines.push(`ISO ${Math.round(value)}`);
+        if (field === "focal_length_mm") add(field, `${formatted} mm`);
+        else if (field === "aperture_f_number") add(field, `f/${formatted}`);
+        else if (field === "iso") add(field, `ISO ${Math.round(value)}`);
         else if (field === "exposure_time_seconds") {
-          lines.push(value <= 0.5 ? `1/${Math.round(1 / value)} s` : `${formatted} s`);
+          add(field, value <= 0.5 ? `1/${Math.round(1 / value)} s` : `${formatted} s`);
         }
       }
     }
-    return lines;
+    return parts;
+  }
+
+  /** Arrange a caption's parts into rows for its style. A row with a
+   * ``className`` holds parts side by side; otherwise it is one part. */
+  _captionRows(parts, cap) {
+    const style = cap.style || "stacked";
+    if (style === "inline") return parts.length ? [{ key: "inline", className: "cap-row cap-inline", parts }] : [];
+    const own = (part) => ({ key: part.field, className: "", parts: [part] });
+    if (!CLOCK_STYLES.has(style)) return parts.map(own);
+    const find = (field) => parts.find((part) => part.field === field);
+    const time = find("current_time");
+    const today = find("current_date");
+    const weather = find("weather");
+    const clockTime = time && { ...time, className: "cap-clock", weight: CAPTION_WEIGHT_MAP[cap.font_weight] };
+    const clock = [];
+    if (style === "big_clock") {
+      // A big clock, then today's date and the weather on one line.
+      if (time) clock.push({ key: "clock", className: "", parts: [clockTime] });
+      if (today || weather) clock.push({ key: "today", className: "cap-row", parts: [today, weather].filter(Boolean) });
+    } else {
+      // Today's date, then a big clock with the weather beside it.
+      if (today) clock.push(own(today));
+      if (time || weather) {
+        clock.push({ key: "clock", className: "cap-row cap-clock-row", parts: [
+          clockTime,
+          weather && { ...weather, className: "cap-clock-weather" },
+        ].filter(Boolean) });
+      }
+    }
+    // The clock block goes where its first field is; other fields keep their order.
+    const rows = [];
+    for (const part of parts) {
+      if (!LIVE_CAPTION_FIELDS.has(part.field)) rows.push(own(part));
+      else rows.push(...clock.splice(0));
+    }
+    return rows;
   }
 
   /** ``Transcoded video · 3.1 Mbps`` for a video slide; empty for photos. */
@@ -1750,12 +2018,18 @@ function createAlbumSlideshowCardClass(Base) {
     return [version || "Video", rate].filter(Boolean).join(" · ");
   }
 
-  _weatherCaption(cap) {
+  /** ``compact`` gives the temperature as a whole number of degrees, ``71°``. */
+  _weatherCaption(cap, compact = false) {
     if (typeof cap.weather_entity !== "string" || !/^(weather|sensor)\.[a-z0-9_]+$/.test(cap.weather_entity)) return "";
     const entity = this._hass?.states?.[cap.weather_entity];
     if (!entity || !entity.state || ["unknown", "unavailable"].includes(entity.state)) return "";
     const attributes = entity.attributes || {};
     const isWeather = cap.weather_entity.startsWith("weather.");
+    const degrees = (value) => `${new Intl.NumberFormat(this._locale(), { maximumFractionDigits: 0 }).format(value)}°`;
+    if (compact && !isWeather && ["°C", "°F"].includes(attributes.unit_of_measurement) &&
+      Number.isFinite(Number.parseFloat(entity.state))) {
+      return degrees(Number.parseFloat(entity.state));
+    }
     const state = this._hass.formatEntityState
       ? this._hass.formatEntityState(entity)
       : isWeather ? humanizeOption(entity.state.replace("partlycloudy", "partly cloudy"))
@@ -1763,7 +2037,7 @@ function createAlbumSlideshowCardClass(Base) {
     if (!isWeather) return state;
     let temperature = "";
     if (typeof attributes.temperature === "number" && Number.isFinite(attributes.temperature)) {
-      temperature = this._hass.formatEntityAttributeValue
+      temperature = compact ? degrees(attributes.temperature) : this._hass.formatEntityAttributeValue
         ? this._hass.formatEntityAttributeValue(entity, "temperature")
         : [new Intl.NumberFormat(this._locale(), { maximumFractionDigits: 1 }).format(attributes.temperature),
           attributes.temperature_unit || this._hass.config?.unit_system?.temperature].filter(Boolean).join(" ");
@@ -1783,84 +2057,177 @@ function createAlbumSlideshowCardClass(Base) {
     return temperature ? `${state}, ${temperature}` : state;
   }
 
-  /** Build one positioned caption block. ``orientation`` is ``null`` for a
+  /** Where each caption goes and what it shows: regions at the 3x3 anchors,
+   * each with a box per caption, each box a list of rows. */
+  _captionPlan(captionData, now = new Date()) {
+    const frames = this._buildCaptionFrames(captionData);
+    const orientation = captionData.pair_orientation;
+    const regions = [];
+    this._captionConfigs().forEach((cap, index) => {
+      const isPair = cap.per_image && cap.show.some((field) => !LIVE_CAPTION_FIELDS.has(field)) && frames.length >= 2 &&
+        (orientation === "horizontal" || orientation === "vertical");
+      for (const half of isPair ? [0, 1] : [0]) {
+        this._planCaptionBox(regions, frames[half], cap, index, isPair ? orientation : null, half, now);
+      }
+    });
+    return regions;
+  }
+
+  /** Add one caption box to the plan. ``orientation`` is ``null`` for a
    * full-frame caption, or ``horizontal`` / ``vertical`` to anchor the block
    * inside the left/right or top/bottom half of a pair (``half`` 0 or 1). */
-  _addCaptionRegion(container, frame, cap, orientation, half) {
-    const lines = this._captionLines(frame, cap);
-    if (lines.length === 0) return;
-
-    // Anchor within the region from the 3x3 position grid.
-    const pos = cap.position;
-    const parts = pos === "center" ? ["center", "center"] : pos.split("-");
-    const v = parts[0];
-    const h = parts[1] || "center";
-    const justify = { left: "flex-start", center: "center", right: "flex-end" };
-    const align = { top: "flex-start", center: "center", bottom: "flex-end" };
+  _planCaptionBox(regions, frame, cap, index, orientation, half, now) {
+    const rows = this._captionRows(this._captionParts(frame, cap, now), cap);
+    if (rows.length === 0) return;
+    const [v, h = "center"] = cap.position === "center" ? ["center", "center"] : cap.position.split("-");
     const row = { top: 0, center: 1, bottom: 2 }[v];
     const column = { left: 0, center: 1, right: 2 }[h];
     const anchorX = orientation === "horizontal" ? half / 2 + column / 4 : column / 2;
     const anchorY = orientation === "vertical" ? half / 2 + row / 4 : row / 2;
-    let region = [...container.children].find((element) => element._captionAnchorX === anchorX &&
-      element._captionAnchorY === anchorY && (!orientation || !element._captionOrientation ||
-        (element._captionOrientation === orientation && element._captionHalf === half)));
+    let region = regions.find((other) => other.anchorX === anchorX && other.anchorY === anchorY &&
+      (!orientation || !other.orientation || (other.orientation === orientation && other.half === half)));
     if (!region) {
-      region = document.createElement("div");
-      region.className = "cap-region";
-      region._captionPosition = pos;
-      region._captionOrientation = orientation;
-      region._captionHalf = half;
-      region._captionRow = row;
-      region._captionColumn = column;
-      region._captionAnchorX = anchorX;
-      region._captionAnchorY = anchorY;
-      region.style.justifyContent = justify[h] || "flex-start";
-      region.style.alignItems = align[v] || "flex-end";
-      const stack = document.createElement("div");
-      stack.className = "cap-stack";
-      stack.style.alignItems = justify[h] || "flex-start";
-      region._captionStack = stack;
-      region.appendChild(stack);
-      container.appendChild(region);
+      region = { anchorX, anchorY, orientation, half, row, column, h, v, boxes: [] };
+      regions.push(region);
+    } else if (!region.orientation && orientation) {
+      Object.assign(region, { orientation, half, row, column, h, v });
     }
-    if (!region._captionOrientation && orientation) {
-      region._captionOrientation = orientation;
-      region._captionHalf = half;
-      region._captionRow = row;
-      region._captionColumn = column;
-      region.style.justifyContent = justify[h];
-      region.style.alignItems = align[v];
-      region._captionStack.style.alignItems = justify[h];
-    }
+    region.boxes.push({ index, cap, h, rows });
+  }
 
-    const box = document.createElement("div");
-    box.className = "cap-box";
-    if (cap.shadow) box.classList.add("cap-shadow");
+  /** Bring a caption layer in line with a plan, reusing its elements so text
+   * and icons that didn't change stay put. Parts of the other ``visible``
+   * kind (``live`` or ``photo``) take up their space but stay hidden. */
+  _syncCaptionLayer(layer, regions, visible) {
+    const justify = { left: "flex-start", center: "center", right: "flex-end" };
+    const align = { top: "flex-start", center: "center", bottom: "flex-end" };
+    this._placeCaptionChildren(layer, regions.map((plan) => {
+      const region = this._captionChild(layer, `${plan.anchorX},${plan.anchorY}`, () => {
+        const element = document.createElement("div");
+        element.className = "cap-region";
+        element._captionStack = document.createElement("div");
+        element._captionStack.className = "cap-stack";
+        element.appendChild(element._captionStack);
+        return element;
+      });
+      Object.assign(region, {
+        _captionOrientation: plan.orientation, _captionHalf: plan.half, _captionRow: plan.row,
+        _captionColumn: plan.column, _captionAnchorX: plan.anchorX, _captionAnchorY: plan.anchorY,
+      });
+      region.style.justifyContent = justify[plan.h] || "flex-start";
+      region.style.alignItems = align[plan.v] || "flex-end";
+      region.style.backgroundImage = visible === "live" ? this._captionScrim(plan) : "";
+      const stack = region._captionStack;
+      stack.style.alignItems = justify[plan.h] || "flex-start";
+      this._placeCaptionChildren(stack, plan.boxes.map((box) => this._syncCaptionBox(stack, box, visible)));
+      return region;
+    }));
+    this._layoutCaptionRegions(layer);
+  }
+
+  /** A soft shade toward a clock style's corner, as smart displays use, so
+   * white text stays readable on a bright photo. Sized with the clock. */
+  _captionScrim(plan) {
+    const clock = plan.boxes.find((box) => CLOCK_STYLES.has(box.cap.style) && box.cap.shadow);
+    if (!clock) return "";
+    const x = { left: 0, center: 50, right: 100 }[plan.h] ?? 0;
+    const y = { top: 0, center: 50, bottom: 100 }[plan.v] ?? 100;
+    const size = CLOCK_SIZES[clock.cap.size] ?? CLOCK_SIZES.medium;
+    return `radial-gradient(ellipse ${20 * size}cqmin ${13 * size}cqmin at ${x}% ${y}%, ` +
+      "rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.22) 50%, transparent)";
+  }
+
+  _syncCaptionBox(stack, plan, visible) {
+    const { cap, h } = plan;
+    const box = this._captionChild(stack, plan.index, () => document.createElement("div"));
+    box.className = `cap-box cap-style-${cap.style || "stacked"} cap-align-${h}${cap.shadow ? " cap-shadow" : ""}`;
     box.style.color = cap.color;
     box.style.fontSize = cap.font_size;
     box._captionFontSize = cap.font_size;
-    box.style.fontWeight = CAPTION_WEIGHT_MAP[cap.font_weight] || 500;
-    box.style.textAlign = h === "center" ? "center" : h;
+    const weight = CAPTION_WEIGHT_MAP[cap.font_weight] || 500;
+    box.style.fontWeight = CLOCK_STYLES.has(cap.style) ? Math.max(400, weight) : weight;
+    box.style.textAlign = h;
+    this._placeCaptionChildren(box, plan.rows.map((row) => this._syncCaptionRow(box, row, visible)));
+    return box;
+  }
 
-    for (const line of lines) {
-      const el = document.createElement("div");
-      el.className = "cap-line";
-      if (typeof line === "string") {
-        el.textContent = line;
-      } else {
-        const icon = document.createElement(line.svg ? "span" : "img");
-        icon.className = "cap-icon";
-        if (line.svg) {
-          icon.innerHTML = line.svg;
-        } else {
-          icon.alt = line.label;
-          icon.src = `${WEATHER_ICON_PATH}/${line.icon}.svg?v=${VERSION}`;
-        }
-        el.append(icon, line.text);
-      }
-      box.appendChild(el);
+  _syncCaptionRow(box, row, visible) {
+    const line = this._captionChild(box, row.key, () => document.createElement("div"));
+    const hidden = (part) => (visible && part.kind !== visible ? " cap-ph" : "");
+    if (!row.className) {
+      const [part] = row.parts;
+      line.className = `cap-line${part.className ? ` ${part.className}` : ""}${hidden(part)}`;
+      line.style.fontWeight = part.weight ? String(part.weight) : "";
+      this._setCaptionContent(line, part.content);
+      return line;
     }
-    region._captionStack.appendChild(box);
+    line.className = `cap-line ${row.className}`;
+    line.style.fontWeight = "";
+    line._captionContent = undefined;
+    line._captionIcon = null;
+    this._placeCaptionChildren(line, row.parts.map((part) => {
+      const span = this._captionChild(line, part.field, () => document.createElement("span"));
+      span.className = `cap-part${part.className ? ` ${part.className}` : ""}${hidden(part)}`;
+      span.style.fontWeight = part.weight ? String(part.weight) : "";
+      this._setCaptionContent(span, part.content);
+      return span;
+    }));
+    return line;
+  }
+
+  _captionChild(parent, key, create) {
+    let child = [...parent.children].find((element) => element._captionKey === key);
+    if (!child) {
+      child = create();
+      child._captionKey = key;
+    }
+    return child;
+  }
+
+  /** Put ``children`` in ``parent`` in this order, moving existing elements. */
+  _placeCaptionChildren(parent, children) {
+    const current = [...parent.children];
+    if (current.length !== children.length || current.some((element, index) => element !== children[index])) {
+      parent.replaceChildren(...children);
+    }
+  }
+
+  /** Show text, or a weather icon and its text, changing only what differs.
+   * Text is never parsed as HTML. */
+  _setCaptionContent(element, content) {
+    if (typeof content === "string") {
+      if (element._captionContent !== content) {
+        element.textContent = content;
+        element._captionContent = content;
+        element._captionIcon = null;
+      }
+      return;
+    }
+    const tag = content.svg ? "span" : "img";
+    let icon = element._captionIcon;
+    if (!icon || icon._captionTag !== tag) {
+      icon = document.createElement(tag);
+      icon.className = "cap-icon";
+      icon._captionTag = tag;
+      element._captionIcon = icon;
+      element._captionText = document.createTextNode("");
+      element.replaceChildren(icon, element._captionText);
+      element._captionContent = undefined;
+    }
+    if (content.svg) {
+      if (icon._captionSvg !== content.svg) {
+        icon.innerHTML = content.svg;
+        icon._captionSvg = content.svg;
+      }
+    } else {
+      const src = `${WEATHER_ICON_PATH}/${content.icon}.svg?v=${VERSION}`;
+      if (icon._captionSrc !== src) {
+        icon.src = src;
+        icon._captionSrc = src;
+      }
+      icon.alt = content.label;
+    }
+    if (element._captionText.data !== content.text) element._captionText.data = content.text;
   }
 
   _locale() {
@@ -1871,7 +2238,7 @@ function createAlbumSlideshowCardClass(Base) {
     );
   }
 
-  _formatCurrentTime(now, cap) {
+  _formatCurrentTime(now, cap, hideDayPeriod = false) {
     const format = cap.time_format === "auto" || !cap.time_format
       ? this._hass?.locale?.time_format : cap.time_format;
     const options = { hour: "numeric", minute: "2-digit", timeZone: this._hass?.config?.time_zone };
@@ -1879,12 +2246,17 @@ function createAlbumSlideshowCardClass(Base) {
     if (["24h", "24"].includes(format)) { options.hourCycle = "h23"; options.hour = "2-digit"; }
     if (cap.time_seconds) options.second = "2-digit";
     const locale = format === "system" && typeof navigator !== "undefined" ? navigator.language : this._locale();
+    let formatter;
     try {
-      return new Intl.DateTimeFormat(locale, options).format(now);
+      formatter = new Intl.DateTimeFormat(locale, options);
     } catch (_) {
       delete options.timeZone;
-      return new Intl.DateTimeFormat(undefined, options).format(now);
+      formatter = new Intl.DateTimeFormat(undefined, options);
     }
+    if (!hideDayPeriod) return formatter.format(now);
+    // Clock styles show the digits alone, as those displays do.
+    return formatter.formatToParts(now).filter((part) => part.type !== "dayPeriod")
+      .map((part) => part.value).join("").trim();
   }
 
   _formatDate(iso, fmt, timeZone) {
@@ -2095,6 +2467,25 @@ const CAPTION_POSITION_OPTIONS = [
   { value: "bottom-right", label: "Bottom right" },
 ];
 
+const CAPTION_STYLE_OPTIONS = [
+  { value: "stacked", label: "Stacked (one item per line)" },
+  { value: "inline", label: "One line" },
+  { value: "big_clock", label: "Big clock, date and weather below" },
+  { value: "big_clock_side", label: "Big clock with weather, date above" },
+];
+
+const CAPTION_SIZE_OPTIONS = [
+  { value: "small", label: "Small" },
+  { value: "medium", label: "Medium" },
+  { value: "large", label: "Large" },
+];
+
+const CAPTION_TIME_FORMAT_OPTIONS = [
+  { value: "auto", label: "Home Assistant preference" },
+  { value: "12h", label: "12-hour" },
+  { value: "24h", label: "24-hour" },
+];
+
 const CAPTION_WEIGHT_OPTIONS = [
   { value: "light", label: "Light" },
   { value: "normal", label: "Normal" },
@@ -2122,6 +2513,7 @@ const CAPTION_DATE_FORMAT_OPTIONS = [
   { value: "year", label: "Year (2014)" },
   { value: "numeric", label: "Numeric (8/16/2014)" },
   { value: "weekday", label: "Weekday (Saturday, August 16, 2014)" },
+  { value: "weekday_short", label: "Short weekday (Sat, Aug 16)" },
   { value: "relative", label: "Relative (3 years ago)" },
   {
     value: "D MMMM YYYY - REL",
@@ -2144,6 +2536,8 @@ const DEFAULTS = {
 const CAPTION_DEFAULTS = {
   show: ["date", "location"],
   position: "bottom-left",
+  style: "stacked",
+  size: "medium",
   per_image: true,
   date_format: "medium",
   time_format: "auto",
@@ -2590,13 +2984,18 @@ function createAlbumSlideshowCardEditorClass(Base) {
     let show = c.show;
     if (typeof show === "string") show = show.split(/[,\s]+/).filter(Boolean);
     if (!Array.isArray(show)) show = CAPTION_DEFAULTS.show.slice();
+    const style = CAPTION_STYLES.includes(c.style) ? c.style : CAPTION_DEFAULTS.style;
+    const clockStyle = CLOCK_STYLES.has(style);
     return {
       caption_enabled: enabled,
       caption_show: show,
       caption_position: c.position || CAPTION_DEFAULTS.position,
+      caption_style: style,
+      caption_size: Object.hasOwn(CLOCK_SIZES, c.size) ? c.size : CAPTION_DEFAULTS.size,
       caption_per_image: c.per_image !== false,
       caption_date_format: c.date_format || CAPTION_DEFAULTS.date_format,
-      caption_current_date_format: c.current_date_format || c.date_format || CAPTION_DEFAULTS.date_format,
+      caption_current_date_format: c.current_date_format ||
+        (clockStyle ? "weekday_short" : c.date_format || CAPTION_DEFAULTS.date_format),
       caption_time_format: c.time_format || CAPTION_DEFAULTS.time_format,
       caption_time_seconds: c.time_seconds === true,
       caption_weather_entity: c.weather_entity || "",
@@ -2604,7 +3003,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
       caption_weather_icons: c.weather_icons || CAPTION_DEFAULTS.weather_icons,
       caption_color: c.color || CAPTION_DEFAULTS.color,
       caption_font_size: c.font_size || CAPTION_DEFAULTS.font_size,
-      caption_font_weight: c.font_weight || CAPTION_DEFAULTS.font_weight,
+      caption_font_weight: c.font_weight || (clockStyle ? CLOCK_WEIGHTS[style] : CAPTION_DEFAULTS.font_weight),
       caption_shadow: c.shadow !== false,
     };
   }
@@ -2621,8 +3020,32 @@ function createAlbumSlideshowCardEditorClass(Base) {
     const schema = [
       { name: "caption_enabled", selector: { boolean: {} } },
       { name: "caption_position", selector: { select: { mode: "dropdown", options: CAPTION_POSITION_OPTIONS } } },
-      { name: "caption_show", selector: { select: { multiple: true, reorder: true, mode: "dropdown", options: CAPTION_SHOW_OPTIONS } } },
+      { name: "caption_style", selector: { select: { mode: "dropdown", options: CAPTION_STYLE_OPTIONS } } },
     ];
+    const dateFormat = (name) => ({ name, selector: { select: {
+      mode: "dropdown", custom_value: true, options: CAPTION_DATE_FORMAT_OPTIONS,
+    } } });
+    const timeFields = [
+      { name: "caption_time_format", selector: { select: { mode: "dropdown", options: CAPTION_TIME_FORMAT_OPTIONS } } },
+      { name: "caption_time_seconds", selector: { boolean: {} } },
+    ];
+    if (CLOCK_STYLES.has(data.caption_style)) {
+      // The style sets the content: today's date, the time and, with a source, the weather.
+      schema.push({ name: "caption_weather_entity", selector: { entity: { filter: [{ domain: ["weather", "sensor"] }] } } });
+      if (data.caption_weather_entity.startsWith("weather.")) {
+        schema.push({ name: "caption_weather_icons", selector: { select: { mode: "dropdown", options: WEATHER_ICON_OPTIONS } } });
+      }
+      schema.push(
+        { name: "caption_size", selector: { select: { mode: "dropdown", options: CAPTION_SIZE_OPTIONS } } },
+        { name: "caption_font_weight", selector: { select: { mode: "dropdown", options: CAPTION_WEIGHT_OPTIONS } } },
+        dateFormat("caption_current_date_format"),
+        ...timeFields,
+        { name: "caption_color", selector: { text: {} } },
+        { name: "caption_shadow", selector: { boolean: {} } },
+      );
+      return schema;
+    }
+    schema.push({ name: "caption_show", selector: { select: { multiple: true, reorder: true, mode: "dropdown", options: CAPTION_SHOW_OPTIONS } } });
     if (data.caption_show.includes("weather")) {
       schema.push({ name: "caption_weather_entity", required: true,
         selector: { entity: { filter: [{ domain: ["weather", "sensor"] }] } } });
@@ -2637,25 +3060,9 @@ function createAlbumSlideshowCardEditorClass(Base) {
         }
       }
     }
-    if (data.caption_show.includes("date")) {
-      schema.push({ name: "caption_date_format", selector: { select: {
-        mode: "dropdown", custom_value: true, options: CAPTION_DATE_FORMAT_OPTIONS,
-      } } });
-    }
-    if (data.caption_show.includes("current_date")) {
-      schema.push({ name: "caption_current_date_format", selector: { select: {
-        mode: "dropdown", custom_value: true, options: CAPTION_DATE_FORMAT_OPTIONS,
-      } } });
-    }
-    if (data.caption_show.includes("current_time")) {
-      schema.push(
-        { name: "caption_time_format", selector: { select: { mode: "dropdown", options: [
-          { value: "auto", label: "Home Assistant preference" },
-          { value: "12h", label: "12-hour" }, { value: "24h", label: "24-hour" },
-        ] } } },
-        { name: "caption_time_seconds", selector: { boolean: {} } },
-      );
-    }
+    if (data.caption_show.includes("date")) schema.push(dateFormat("caption_date_format"));
+    if (data.caption_show.includes("current_date")) schema.push(dateFormat("caption_current_date_format"));
+    if (data.caption_show.includes("current_time")) schema.push(...timeFields);
     if (data.caption_show.some((field) => !LIVE_CAPTION_FIELDS.has(field))) {
       schema.push({ name: "caption_per_image", selector: { boolean: {} } });
     }
@@ -2716,17 +3123,45 @@ function createAlbumSlideshowCardEditorClass(Base) {
     const captions = this._editorCaptions();
     if (!captions[index]) return;
     const data = { ...this._captionData(captions[index]), ...event.detail?.value };
+    // A default the editor only displayed stays unset when the style changes.
+    const before = this._captionData(captions[index]);
+    const chosen = (key, value) => captions[index][key] != null || value !== before[`caption_${key}`];
+    const style = CAPTION_STYLES.includes(data.caption_style) ? data.caption_style : CAPTION_DEFAULTS.style;
+    const weight = String(data.caption_font_weight || "").trim();
+    if (CLOCK_STYLES.has(style)) {
+      // Clock styles keep only the settings they use.
+      const caption = { show: [...CLOCK_FIELDS], style };
+      if (data.caption_enabled === false) caption.enabled = false;
+      for (const field of ["position", "size", "time_format", "weather_icons", "color"]) {
+        const value = String(data[`caption_${field}`] || CAPTION_DEFAULTS[field]).trim();
+        if (value && value !== CAPTION_DEFAULTS[field]) caption[field] = value;
+      }
+      if (weight && weight !== CLOCK_WEIGHTS[style] && chosen("font_weight", weight)) caption.font_weight = weight;
+      const today = String(data.caption_current_date_format || "").trim();
+      if (today && today !== "weekday_short" && chosen("current_date_format", today)) caption.current_date_format = today;
+      if (data.caption_time_seconds === true) caption.time_seconds = true;
+      if (data.caption_shadow === false) caption.shadow = false;
+      if (typeof data.caption_weather_entity === "string" && data.caption_weather_entity.trim()) {
+        caption.weather_entity = data.caption_weather_entity.trim();
+      }
+      captions[index] = caption;
+      this._saveCaptions(captions);
+      return;
+    }
     let show = data.caption_show;
     if (!Array.isArray(show)) show = typeof show === "string" ? show.split(/[,\s]+/) : [];
     const caption = { show: [...new Set(show.filter((field) => CAPTION_FIELDS.includes(field)))] };
     if (data.caption_enabled === false) caption.enabled = false;
-    for (const field of ["position", "date_format", "time_format", "weather_display", "weather_icons", "color", "font_size", "font_weight"]) {
+    for (const field of ["position", "style", "date_format", "time_format", "weather_display", "weather_icons", "color", "font_size"]) {
       const value = String(data[`caption_${field}`] || CAPTION_DEFAULTS[field]).trim();
       if (value && value !== CAPTION_DEFAULTS[field]) caption[field] = value;
     }
+    if (weight && weight !== CAPTION_DEFAULTS.font_weight && chosen("font_weight", weight)) caption.font_weight = weight;
     if (caption.show.includes("current_date") || captions[index].current_date_format != null) {
       const format = String(data.caption_current_date_format || CAPTION_DEFAULTS.date_format).trim();
-      if (format !== (caption.date_format || CAPTION_DEFAULTS.date_format)) caption.current_date_format = format;
+      if (format !== (caption.date_format || CAPTION_DEFAULTS.date_format) && chosen("current_date_format", format)) {
+        caption.current_date_format = format;
+      }
     }
     if (data.caption_per_image === false) caption.per_image = false;
     if (data.caption_shadow === false) caption.shadow = false;
@@ -2901,8 +3336,10 @@ function createAlbumSlideshowCardEditorClass(Base) {
       const item = list.children[index];
       const data = this._captionData(caption);
       const position = CAPTION_POSITION_OPTIONS.find((option) => option.value === data.caption_position)?.label || data.caption_position;
-      const fields = data.caption_show.map((field) => CAPTION_SHOW_OPTIONS.find((option) => option.value === field)?.label)
-        .filter(Boolean).join(", ") || "Empty caption";
+      const fields = CLOCK_STYLES.has(data.caption_style)
+        ? CAPTION_STYLE_OPTIONS.find((option) => option.value === data.caption_style).label
+        : data.caption_show.map((field) => CAPTION_SHOW_OPTIONS.find((option) => option.value === field)?.label)
+          .filter(Boolean).join(", ") || "Empty caption";
       const title = `${position}${data.caption_enabled ? "" : " (off)"}`;
       item.querySelector(".caption-title").textContent = title;
       item.querySelector(".caption-title").title = title;
@@ -2912,17 +3349,22 @@ function createAlbumSlideshowCardEditorClass(Base) {
       item.classList.toggle("caption-disabled", !data.caption_enabled);
       const schema = this._captionSchema(caption);
       const contentIndex = schema.findIndex((field) => field.name === "caption_show");
+      // Clock styles have no content picker; their options follow the style.
+      const split = contentIndex >= 0 ? contentIndex : schema.findIndex((field) => field.name === "caption_style") + 1;
       for (const [className, fields] of [
-        [".caption-controls", schema.slice(0, contentIndex)],
-        [".caption-options", schema.slice(contentIndex + 1)],
+        [".caption-controls", schema.slice(0, split)],
+        [".caption-options", schema.slice(contentIndex >= 0 ? split + 1 : split)],
       ]) {
         const form = item.querySelector(className);
         form.hass = this._hass;
         form.schema = fields;
         form.data = data;
       }
-      this._updateCaptionContentPicker(item.querySelector(".caption-content-selector"), index, data,
-        schema[contentIndex].selector.select);
+      const content = item.querySelector(".caption-content-selector");
+      content.hidden = contentIndex < 0;
+      if (contentIndex >= 0) {
+        this._updateCaptionContentPicker(content, index, data, schema[contentIndex].selector.select);
+      }
     });
   }
 
@@ -2974,6 +3416,8 @@ function createAlbumSlideshowCardEditorClass(Base) {
       caption_enabled: "Show caption overlay",
       caption_show: "Show",
       caption_position: "Position",
+      caption_style: "Style",
+      caption_size: "Size",
       caption_per_image: "Per-image captions on pairs",
       caption_date_format: "Photo date format",
       caption_current_date_format: "Today's date format",
@@ -3009,6 +3453,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
         "Use each photo's own metadata on paired slides.",
       caption_color: "CSS color, e.g. #ffffff or white.",
       caption_font_size: "CSS size, e.g. 14px, 1.1em.",
+      caption_size: "Follows the size of the card.",
       live_paused:
         "These control the Album Slideshow integration directly and apply everywhere this album is shown, not only this card.",
       live_pause_when_unwatched:
