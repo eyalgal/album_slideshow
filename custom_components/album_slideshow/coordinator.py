@@ -24,7 +24,6 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
-    PUBLICALBUM_ENDPOINT,
     CONF_PROVIDER,
     CONF_ALBUM_URL,
     CONF_GOOGLE_METADATA,
@@ -293,14 +292,6 @@ def _without_auth_sig(url: str) -> str:
 _SKIP_DIR_PREFIXES = (".", "@", "#")
 
 
-def _pick_url(item: dict[str, Any]) -> str | None:
-    for key in ("baseUrl", "url", "downloadUrl", "productUrl"):
-        v = item.get(key)
-        if isinstance(v, str) and v.startswith("http"):
-            return v
-    return None
-
-
 # Matches Google's ``=w1920-h1080`` (and variants) size suffix so two URLs for
 # the same photo at different sizes collapse to one stable key.
 _PHOTO_SIZE_SUFFIX_RE = re.compile(r"=[a-z0-9-]+$", re.IGNORECASE)
@@ -309,11 +300,8 @@ _PHOTO_SIZE_SUFFIX_RE = re.compile(r"=[a-z0-9-]+$", re.IGNORECASE)
 def _photo_base_key(url: str | None) -> str | None:
     """Return a stable per-photo key from a Google CDN URL.
 
-    Both album sources (``batchexecute`` and publicalbum.org) hand back
-    ``lh3.googleusercontent.com/<id>=w...-h...`` URLs for the same photo, just
-    at different sizes and sometimes with query params. Dropping the query
-    string and the size suffix leaves the shared ``<id>`` portion, which lets
-    us match a publicalbum item to its dated batchexecute twin.
+    Drops the query string and the ``=w...-h...`` size suffix, leaving the
+    ``<id>`` part that is the same for every size of the photo.
     """
     if not isinstance(url, str) or not url:
         return None
@@ -352,194 +340,6 @@ def _merge_album_items(item_lists: list[list[MediaItem]]) -> list[MediaItem]:
             merged.append(item)
         seen |= album_keys
     return merged
-
-
-def _enrich_missing_dates(
-    api_items: list["MediaItem"], scraped_items: list["MediaItem"]
-) -> int:
-    """Backfill missing dates on ``api_items`` from dated ``scraped_items``.
-
-    Matches photos across the two Google album sources by their stable
-    per-photo URL key and fills in any ``captured_at`` / ``uploaded_at`` that
-    the publicalbum item is missing. Mutates ``api_items`` in place and returns
-    how many items were touched. See issue #18.
-    """
-    if not api_items or not scraped_items:
-        return 0
-    dates_by_key: dict[str, tuple[int | None, int | None]] = {}
-    for it in scraped_items:
-        key = _photo_base_key(it.url)
-        if key and (it.captured_at is not None or it.uploaded_at is not None):
-            dates_by_key.setdefault(key, (it.captured_at, it.uploaded_at))
-    if not dates_by_key:
-        return 0
-    enriched = 0
-    for it in api_items:
-        if it.captured_at is not None and it.uploaded_at is not None:
-            continue
-        twin = dates_by_key.get(_photo_base_key(it.url))
-        if not twin:
-            continue
-        cap, up = twin
-        touched = False
-        if it.captured_at is None and cap is not None:
-            it.captured_at = cap
-            touched = True
-        if it.uploaded_at is None and up is not None:
-            it.uploaded_at = up
-            touched = True
-        if touched:
-            enriched += 1
-    return enriched
-
-
-def _pick_int(d: dict[str, Any], *path: str) -> int | None:
-    cur: Any = d
-    for p in path:
-        if not isinstance(cur, dict):
-            return None
-        cur = cur.get(p)
-    try:
-        return int(cur)
-    except Exception:
-        return None
-
-
-def _pick_timestamp_ms(d: dict[str, Any], *path: str) -> int | None:
-    """Pull a timestamp from a JSON path and normalise to epoch milliseconds.
-
-    Accepts ints (seconds or milliseconds based on magnitude) and ISO-8601
-    strings. Returns ``None`` if the value can't be parsed.
-    """
-    from datetime import datetime, timezone
-
-    cur: Any = d
-    for p in path:
-        if not isinstance(cur, dict):
-            return None
-        cur = cur.get(p)
-    if cur is None or isinstance(cur, bool):
-        return None
-    if isinstance(cur, int):
-        # Infer seconds only within the plausible 1800-2100 date range.
-        return cur * 1000 if -5_364_662_400 <= cur <= 4_102_444_800 else cur
-    if isinstance(cur, str):
-        try:
-            iso = cur.replace("Z", "+00:00")
-            dt = datetime.fromisoformat(iso)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            return int(dt.timestamp() * 1000)
-        except Exception:
-            return None
-    return None
-
-
-def _find_largest_item_list(obj: Any) -> list[dict[str, Any]]:
-    """Find the largest list of dicts that looks like media items.
-
-    First pass: look for lists under well-known key names.
-    Second pass: fall back to any list of dicts containing URL-like values.
-    """
-    best: list[dict[str, Any]] = []
-    fallback: list[dict[str, Any]] = []
-
-    _KNOWN_KEYS = {"mediaItems", "items", "photos", "images", "results", "data"}
-
-    def _has_url(d: dict[str, Any]) -> bool:
-        for v in d.values():
-            if isinstance(v, str) and (
-                v.startswith("http://") or v.startswith("https://")
-            ):
-                return True
-        return False
-
-    def _walk(node: Any) -> None:
-        nonlocal best, fallback
-        if isinstance(node, dict):
-            for key, val in node.items():
-                if isinstance(val, list):
-                    cleaned = [it for it in val if isinstance(it, dict)]
-                    if len(cleaned) >= 1:
-                        if key in _KNOWN_KEYS:
-                            if len(cleaned) > len(best):
-                                best = cleaned
-                        elif any(_has_url(it) for it in cleaned[:5]):
-                            if len(cleaned) > len(fallback):
-                                fallback = cleaned
-                _walk(val)
-        elif isinstance(node, list):
-            for val in node:
-                _walk(val)
-
-    _walk(obj)
-    return best or fallback
-
-
-def _looks_like_video(raw: dict[str, Any]) -> bool:
-    # publicalbum.org sends lowercase ``mimetype``; Google's own shapes use
-    # ``mimeType``.
-    mime = raw.get("mimeType") or raw.get("mimetype")
-    if isinstance(mime, str) and mime.startswith("video/"):
-        return True
-
-    meta = raw.get("mediaMetadata")
-    if isinstance(meta, dict):
-        if "video" in meta:
-            return True
-        if isinstance(meta.get("mediaType"), str) and meta.get("mediaType", "").upper() == "VIDEO":
-            return True
-
-    media_type = raw.get("mediaType") or raw.get("type")
-    if isinstance(media_type, str) and media_type.upper() == "VIDEO":
-        return True
-
-    filename = raw.get("filename") or raw.get("name")
-    if isinstance(filename, str):
-        suffix = Path(filename).suffix.lower()
-        if suffix in _VIDEO_EXTS:
-            return True
-
-    url = _pick_url(raw)
-    if isinstance(url, str):
-        base_url = url.split("?", 1)[0]
-        suffix = Path(base_url).suffix.lower()
-        if suffix in _VIDEO_EXTS:
-            return True
-
-        lowered = base_url.lower()
-        if any(marker in lowered for marker in ("/video", "=dv", "video-") ):
-            return True
-
-    def _has_video_markers(node: Any) -> bool:
-        if isinstance(node, dict):
-            for k, v in node.items():
-                key = str(k).lower()
-                if key in {
-                    "isvideo",
-                    "hasvideo",
-                    "videometadata",
-                    "videovariant",
-                    "videostreams",
-                    "duration",
-                    "durationmillis",
-                    "playbackuri",
-                }:
-                    return True
-                if isinstance(v, str) and (v.lower() == "video" or v.lower().startswith("video/")):
-                    return True
-                if _has_video_markers(v):
-                    return True
-        elif isinstance(node, list):
-            for item in node:
-                if _has_video_markers(item):
-                    return True
-        return False
-
-    if _has_video_markers(raw):
-        return True
-
-    return False
 
 
 # ---------------------------------------------------------------------------
@@ -3361,77 +3161,6 @@ class AlbumCoordinator(DataUpdateCoordinator):
             "(+https://github.com/eyalgal/album_slideshow)"
         )
 
-    async def _call_publicalbum(
-        self,
-        session,
-        max_items: int,
-        album_url: str | None = None,
-    ) -> dict[str, Any]:
-        """Call the publicalbum.org API with automatic fallback on param errors.
-
-        Tries with image dimensions first (1920×1080), then without them
-        if the API rejects the size parameters.
-        """
-        album_url = album_url or self.album_url
-        param_sets: list[dict[str, Any]] = [
-            {
-                "sharedLink": album_url,
-                "imageWidth": 1920,
-                "imageHeight": 1080,
-                "includeThumbnails": False,
-                "videoQuality": "1080p",
-                "attachMetadata": True,
-                "maxResults": max_items,
-            },
-            {
-                "sharedLink": album_url,
-                "includeThumbnails": False,
-                "attachMetadata": True,
-                "maxResults": max_items,
-            },
-        ]
-
-        last_error: str | None = None
-        for params in param_sets:
-            payload = {
-                "method": "getGooglePhotosAlbum",
-                "params": params,
-                "id": 1,
-            }
-            try:
-                async with async_timeout.timeout(60):
-                    resp = await session.post(
-                        PUBLICALBUM_ENDPOINT,
-                        json=payload,
-                        headers={
-                            "accept": "application/json",
-                            "content-type": "application/json",
-                        },
-                    )
-                    resp.raise_for_status()
-                    data = await resp.json()
-            except Exception as err:
-                raise UpdateFailed(f"Error fetching album: {err}") from err
-
-            rpc_error = data.get("error") if isinstance(data, dict) else None
-            if isinstance(rpc_error, dict):
-                err_msg = rpc_error.get("message", "Unknown error")
-                last_error = err_msg
-                _LOGGER.debug(
-                    "publicalbum.org API error with params %s: %s (code: %s), "
-                    "will retry with different params",
-                    list(params.keys()),
-                    err_msg,
-                    rpc_error.get("code"),
-                )
-                continue
-
-            return data
-
-        raise UpdateFailed(
-            f"publicalbum.org API error: {last_error or 'Unknown error'}"
-        )
-
     async def _update_google_shared(self) -> dict[str, Any]:
         urls = getattr(self, "album_urls", None) or ([self.album_url] if self.album_url else [])
         if not urls:
@@ -3508,153 +3237,17 @@ class AlbumCoordinator(DataUpdateCoordinator):
         return from_album((cached or {}).get("items"))
 
     async def _fetch_google_album(self, session, album_url: str) -> dict[str, Any]:
-        """Fetch one Google Photos shared album: ``{"title", "items"}``."""
+        """Fetch one Google Photos shared album: ``{"title", "items"}``.
 
-        # Try direct scrape first - paginates via Google's batchexecute RPC
-        # to bypass publicalbum.org's ~300 cap.
-        scraped_items: list[MediaItem] = []
-        scraped_title: str | None = None
-        # Media keys the scraper identified as video. publicalbum.org returns
-        # no media type at all, so this is what lets us drop them there too.
-        video_keys: set[str] = set()
-        try:
-            from . import google_scraper
-
-            scraped_title, scraped_items, video_keys = await google_scraper.fetch_album(
-                session, album_url
-            )
-        except Exception as err:  # never let scrape failure break the integration
-            _LOGGER.debug(
-                "Google shared album: scrape raised %s; falling back to publicalbum.org",
-                err,
-            )
-
-        # Run publicalbum.org in parallel-ish: only call it if scrape was thin.
-        # Threshold: if scrape returns >= 250 items we trust it; otherwise we
-        # also call publicalbum.org and use whichever returns more.
-        if len(scraped_items) >= 250:
-            _LOGGER.info(
-                "Album scraper: source=batchexecute items=%d",
-                len(scraped_items),
-            )
-            return {
-                "title": scraped_title or self.entry.title,
-                "items": scraped_items,
-            }
+        The album is read from Google only, and its link is never sent to
+        anyone else (#75).
+        """
+        from . import google_scraper
 
         try:
-            data = await self._call_publicalbum(session, 500, album_url)
-        except UpdateFailed:
-            if scraped_items:
-                _LOGGER.info(
-                    "Album scraper: source=batchexecute items=%d (publicalbum.org failed)",
-                    len(scraped_items),
-                )
-                return {
-                    "title": scraped_title or self.entry.title,
-                    "items": scraped_items,
-                }
-            raise
-
-        result = data.get("result") if isinstance(data, dict) else {}
-        if not isinstance(result, dict):
-            result = {}
-
-        page_items = _find_largest_item_list(result) or _find_largest_item_list(data)
-        api_items: list[MediaItem] = []
-        dropped_videos = 0
-        scraped_ids = {
-            _photo_base_key(item.url): item.source_id
-            for item in scraped_items
-            if item.source_id
-        }
-        if page_items:
-            seen_urls: set[str] = set()
-            for raw in page_items:
-                if _looks_like_video(raw):
-                    continue
-
-                # publicalbum.org gives no media type, so fall back to the
-                # scraper's verdict for the same photo (matched on media key).
-                if raw.get("id") in video_keys:
-                    dropped_videos += 1
-                    continue
-
-                url = _pick_url(raw)
-                if not url:
-                    continue
-                if url in seen_urls:
-                    continue
-                seen_urls.add(url)
-
-                filename = raw.get("filename") or raw.get("name")
-                width = _pick_int(raw, "mediaMetadata", "width") or _pick_int(raw, "width")
-                height = _pick_int(raw, "mediaMetadata", "height") or _pick_int(raw, "height")
-                mime = raw.get("mimeType") if isinstance(raw.get("mimeType"), str) else None
-                captured_at = _pick_timestamp_ms(
-                    raw, "mediaMetadata", "creationTime"
-                ) or _pick_timestamp_ms(raw, "creationTime")
-                byte_size = _pick_int(raw, "fileSize") or _pick_int(raw, "size")
-
-                api_items.append(MediaItem(
-                    url=url, width=width, height=height,
-                    mime_type=mime, filename=filename,
-                    captured_at=captured_at,
-                    uploaded_at=None,
-                    byte_size=byte_size,
-                    source_id=raw.get("id") or scraped_ids.get(_photo_base_key(url)),
-                ))
-
-        # Cross-source date enrichment: publicalbum.org often returns a fuller
-        # item list but with no (or partial) date metadata, while batchexecute
-        # returns dated items. Where the same photo appears in both, backfill
-        # the publicalbum item's captured_at / uploaded_at from its dated
-        # batchexecute twin (matched by the stable per-photo URL key). This
-        # keeps the larger item count while restoring the dates the date
-        # filter needs. See issue #18.
-        enriched = _enrich_missing_dates(api_items, scraped_items)
-        if enriched:
-            _LOGGER.info(
-                "Album scraper: enriched %d publicalbum item(s) with "
-                "batchexecute dates",
-                enriched,
-            )
-
-        # Pick the source with more items; prefer publicalbum.org on a tie
-        # because its URLs come pre-decorated with size hints.
-        if len(scraped_items) > len(api_items):
-            _LOGGER.info(
-                "Album scraper: source=batchexecute items=%d (publicalbum.org=%d)",
-                len(scraped_items), len(api_items),
-            )
-            return {
-                "title": scraped_title or result.get("title") or self.entry.title,
-                "items": scraped_items,
-            }
-
-        if not api_items and not scraped_items:
-            try:
-                raw_json = json.dumps(data, default=str)
-                _LOGGER.warning(
-                    "Google shared album API returned no recognizable items. "
-                    "Response (first 2000 chars): %s",
-                    raw_json[:2000],
-                )
-            except Exception:
-                _LOGGER.warning(
-                    "Google shared album API returned no items. "
-                    "Response keys: %s, result keys: %s",
-                    list(data.keys()) if isinstance(data, dict) else type(data).__name__,
-                    list(result.keys()) if isinstance(result, dict) else type(result).__name__,
-                )
+            title, items = await google_scraper.fetch_album(session, album_url)
+        except Exception as err:  # noqa: BLE001 - surfaces as a failed refresh
+            raise UpdateFailed(f"Could not read the Google shared album: {err}") from err
+        if not items:
             raise UpdateFailed("No photos returned from Google shared album")
-
-        _LOGGER.info(
-            "Album scraper: source=publicalbum items=%d (batchexecute=%d, "
-            "videos dropped via scraper=%d)",
-            len(api_items), len(scraped_items), dropped_videos,
-        )
-        return {
-            "title": result.get("title") or self.entry.title,
-            "items": api_items,
-        }
+        return {"title": title or self.entry.title, "items": items}

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import io
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -13,9 +12,7 @@ from custom_components.album_slideshow import coordinator as coordinator_module
 from custom_components.album_slideshow import google_scraper
 from custom_components.album_slideshow.coordinator import (
     MediaItem,
-    _enrich_missing_dates,
     _photo_base_key,
-    _pick_timestamp_ms,
 )
 
 
@@ -38,72 +35,55 @@ def test_base_key_handles_none_and_empty():
     assert _photo_base_key("") is None
 
 
-# -- _enrich_missing_dates --------------------------------------------------
+# -- Google shared albums are read from Google only (#75) --------------------
 
-def _item(base: str, captured=None, uploaded=None, size="=w1920-h1080"):
-    return MediaItem(
-        url=f"{base}{size}",
-        width=None,
-        height=None,
-        mime_type=None,
-        filename=None,
-        captured_at=captured,
-        uploaded_at=uploaded,
-    )
+class _RecordingSession:
+    """Records any request made outside the (faked) Google scraper."""
 
+    def __init__(self):
+        self.calls = []
 
-def test_enrich_backfills_dates_from_scraped_twin():
-    base = "https://lh3.googleusercontent.com/photo1"
-    api = [_item(base, size="=w640-h480")]  # publicalbum: no dates, different size
-    scraped = [_item(base, captured=1000, uploaded=2000)]
+    def __getattr__(self, name):
+        def call(*args, **kwargs):
+            self.calls.append(name)
+            raise RuntimeError("offline")
 
-    n = _enrich_missing_dates(api, scraped)
-
-    assert n == 1
-    assert api[0].captured_at == 1000
-    assert api[0].uploaded_at == 2000
+        return call
 
 
-def test_enrich_does_not_overwrite_existing_dates():
-    base = "https://lh3.googleusercontent.com/photo1"
-    api = [_item(base, captured=111, uploaded=222)]
-    scraped = [_item(base, captured=1000, uploaded=2000)]
+def _google_fetch(monkeypatch, result):
+    async def fetch_album(session, url):
+        if isinstance(result, Exception):
+            raise result
+        return result
 
-    n = _enrich_missing_dates(api, scraped)
-
-    assert n == 0
-    assert api[0].captured_at == 111
-    assert api[0].uploaded_at == 222
-
-
-def test_enrich_fills_only_missing_field():
-    base = "https://lh3.googleusercontent.com/photo1"
-    api = [_item(base, captured=111, uploaded=None)]
-    scraped = [_item(base, captured=1000, uploaded=2000)]
-
-    n = _enrich_missing_dates(api, scraped)
-
-    assert n == 1
-    # captured_at is kept, only the missing uploaded_at is filled.
-    assert api[0].captured_at == 111
-    assert api[0].uploaded_at == 2000
+    monkeypatch.setattr(google_scraper, "fetch_album", fetch_album)
+    coord = coordinator_module.AlbumCoordinator.__new__(coordinator_module.AlbumCoordinator)
+    coord.entry = SimpleNamespace(title="Photo Frame")
+    session = _RecordingSession()
+    return coord._fetch_google_album(session, "https://photos.app.goo.gl/abc"), session
 
 
-def test_enrich_leaves_unmatched_items_untouched():
-    api = [_item("https://lh3.googleusercontent.com/only_in_api")]
-    scraped = [_item("https://lh3.googleusercontent.com/only_in_scrape", captured=1000)]
+@pytest.mark.parametrize("count", [1, 249, 250])
+def test_google_album_is_read_from_google_only(monkeypatch, count):
+    photos = [
+        MediaItem(url=f"https://lh3.googleusercontent.com/p{i}", width=4, height=3,
+                  mime_type=None, filename=None)
+        for i in range(count)
+    ]
+    fetch, session = _google_fetch(monkeypatch, ("Trip", photos))
 
-    n = _enrich_missing_dates(api, scraped)
-
-    assert n == 0
-    assert api[0].captured_at is None
-    assert api[0].uploaded_at is None
+    assert asyncio.run(fetch) == {"title": "Trip", "items": photos}
+    assert session.calls == []
 
 
-def test_enrich_noop_when_a_source_empty():
-    scraped = [_item("https://lh3.googleusercontent.com/photo1", captured=1000)]
-    assert _enrich_missing_dates([], scraped) == 0
-    assert _enrich_missing_dates(scraped, []) == 0
+@pytest.mark.parametrize("result", [(None, []), RuntimeError("page changed")])
+def test_unreadable_google_album_fails_the_refresh_without_a_fallback(monkeypatch, result):
+    fetch, session = _google_fetch(monkeypatch, result)
+
+    with pytest.raises(coordinator_module.UpdateFailed):
+        asyncio.run(fetch)
+    assert session.calls == []
 
 
 def _google_coordinator(monkeypatch, *, enabled=True):
@@ -590,25 +570,6 @@ def test_google_place_names_follow_label_options_without_lookups(monkeypatch):
     assert coord._enrichment_task is None
 
 
-@pytest.mark.parametrize("year", [1800, 1900, 1950, 1965, 1971, 1980, 1995, 1999, 2000, 2026])
-@pytest.mark.parametrize("encoding", ["seconds", "milliseconds", "iso"])
-def test_fallback_preserves_historical_capture_dates(year, encoding):
-    captured = datetime(year, 6, 1, tzinfo=timezone.utc)
-    milliseconds = int(captured.timestamp() * 1000)
-    values = {
-        "seconds": milliseconds // 1000,
-        "milliseconds": milliseconds,
-        "iso": captured.isoformat(),
-    }
-
-    assert _pick_timestamp_ms({"creationTime": values[encoding]}, "creationTime") == milliseconds
-
-
-@pytest.mark.parametrize("value", [None, True, False, "not a date", [], {}])
-def test_fallback_rejects_invalid_capture_dates(value):
-    assert _pick_timestamp_ms({"creationTime": value}, "creationTime") is None
-
-
 # -- ENRICHING_PROVIDERS ----------------------------------------------------
 # The Enrichment progress sensor is created from this tuple, so it has to stay
 # in step with the providers the coordinator actually schedules work for.
@@ -645,34 +606,6 @@ def test_sensor_platform_uses_the_shared_enrichment_tuple():
         "custom_components/album_slideshow/sensor.py"
     ).read_text()
     assert "coordinator.provider in ENRICHING_PROVIDERS" in src
-
-
-# -- publicalbum.org video filtering (#26) ----------------------------------
-# publicalbum.org returns mimetype/mediaMetadata as null, verified against a
-# real shared album, so it can only drop videos by reusing the scraper's keys.
-
-def test_looks_like_video_accepts_lowercase_mimetype():
-    from custom_components.album_slideshow.coordinator import _looks_like_video
-
-    # publicalbum.org spells it lowercase; Google's own shapes use camelCase.
-    assert _looks_like_video({"mimetype": "video/mp4"}) is True
-    assert _looks_like_video({"mimeType": "video/mp4"}) is True
-    assert _looks_like_video({"mimetype": "image/jpeg"}) is False
-
-
-def test_looks_like_video_cannot_detect_a_publicalbum_video():
-    from custom_components.album_slideshow.coordinator import _looks_like_video
-
-    # This is the exact shape a real album returned for a video: no signal at
-    # all. It documents why the media-key fallback exists.
-    raw = {
-        "id": "AF1QipOVuW0YZ1YRJ-dHFC8FZ1wp0JEjwAHdYIG2CF_v",
-        "description": None,
-        "url": "https://lh3.googleusercontent.com/pw/AP1GczPO7xue=w1920-h1080",
-        "mimetype": None,
-        "mediaMetadata": None,
-    }
-    assert _looks_like_video(raw) is False
 
 
 # -- config flow diagnostics (#30, #34) -------------------------------------

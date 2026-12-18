@@ -126,7 +126,8 @@ Google Photos. No additional per-photo sensors are created.
 - Up to 20,000 photos per album
 - Videos are skipped
 - Internet connection required
-- Relies on Google's public web endpoints; if Google changes them, the integration falls back to a 300-photo limit until the scraper is updated
+- Home Assistant reads the album straight from Google. The shared link is not sent to any other service
+- Relies on Google's public web endpoints; if Google changes them, album refreshes fail until the integration is updated, and the slideshow keeps showing the cached list
 - The last successful album fetch is cached to disk; if a refresh fails or returns no photos, the slideshow keeps running with the cached list
 - At startup the slideshow begins with the cached list and loads the albums in the background, so large albums don't hold up Home Assistant's startup
 
