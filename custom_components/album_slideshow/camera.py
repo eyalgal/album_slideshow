@@ -44,6 +44,7 @@ from . import image_processing as ip
 from . import playlist
 from . import video
 from .coordinator import AlbumCoordinator, MediaItem
+from .google_scraper import sized_photo_url
 from .store import SlideshowStore
 from .viewers import async_get_tracker
 
@@ -1856,7 +1857,7 @@ class AlbumSlideshowCamera(Camera):
             return await self._compose_skip_mismatch(items, width, height, fill_mode, is_portrait_canvas)
 
         await self._ensure_enriched(cur)
-        cur_bytes = await self._fetch_bytes(cur.url)
+        cur_bytes = await self._fetch_bytes(sized_photo_url(cur.url, cur.width, cur.height, (width, height)))
         if not cur_bytes:
             raise RuntimeError(f"Failed to fetch image: {cur.url}")
 
@@ -1968,7 +1969,7 @@ class AlbumSlideshowCamera(Camera):
                     self._remember_recent(cur.url, count)
                 return await self._compose_single(cur, width, height, fill_mode)
 
-            b = await self._fetch_bytes(cur.url)
+            b = await self._fetch_bytes(sized_photo_url(cur.url, cur.width, cur.height, (width, height)))
             if not b:
                 self._peek_advance(count, items)
                 continue
@@ -2002,7 +2003,7 @@ class AlbumSlideshowCamera(Camera):
         fill_mode: str,
     ) -> tuple[Image.Image | None, dict | None]:
         await self._ensure_enriched(item)
-        b = await self._fetch_bytes(item.url)
+        b = await self._fetch_bytes(sized_photo_url(item.url, item.width, item.height, (width, height)))
         if not b:
             return None, None
         img = await self._async_image_job(ip.open_image, b, (width, height))
@@ -2268,7 +2269,7 @@ class AlbumSlideshowCamera(Camera):
             if downloads_only:
                 tries += 1
             tried.add(idx)
-            b = await self._fetch_bytes(it.url)
+            b = await self._fetch_bytes(sized_photo_url(it.url, it.width, it.height, (width, height)))
             if not b:
                 continue
 

@@ -629,6 +629,26 @@ def _normalise_size(url: str, width: int | None, height: int | None) -> str:
     return f"{base}=w1920-h1080"
 
 
+def sized_photo_url(
+    url: str, width: int | None, height: int | None, frame: tuple[int, int]
+) -> str:
+    """Ask Google for the smallest copy of a photo that still fills ``frame``.
+
+    ``width`` and ``height`` are the photo's own size. Other links, and
+    photos of unknown size, are returned unchanged.
+    """
+    if not width or not height or not _PHOTO_HOST_RE.match(url):
+        return url
+    frame_w, frame_h = frame
+    if frame_w * height >= frame_h * width:
+        w, h = frame_w, math.ceil(height * frame_w / width)
+    else:
+        w, h = math.ceil(width * frame_h / height), frame_h
+    if w >= width:
+        return url
+    return _normalise_size(url, w, h)
+
+
 # Backwards-compatible names so the existing tests still find the helpers.
 def parse_album_html(html: str) -> list[MediaItem]:
     """Parse only the first-page items embedded in the HTML.

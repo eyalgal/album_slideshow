@@ -590,3 +590,33 @@ def test_google_location_header_rejects_invalid_responses(status, content_type, 
     session = SimpleNamespace(get=lambda *args, **kwargs: response)
     with pytest.raises(ValueError):
         asyncio.run(gs.fetch_photo_location_header(session, "https://lh3.googleusercontent.com/photo"))
+
+
+# -- download size -----------------------------------------------------------
+
+_PHOTO = "https://lh3.googleusercontent.com/pw/abc"
+
+
+@pytest.mark.parametrize(
+    ("size", "frame", "suffix"),
+    [
+        ((4032, 3024), (1920, 1080), "=w1920-h1440"),
+        ((3024, 4032), (1920, 1080), "=w1920-h2560"),
+        ((4032, 3024), (1080, 1920), "=w2560-h1920"),
+        ((4032, 3024), (1280, 720), "=w1280-h960"),
+        # The existing 4K cap still applies.
+        ((8000, 2000), (1920, 1080), "=w3840-h960"),
+    ],
+)
+def test_sized_photo_url_asks_for_the_smallest_copy_that_fills_the_frame(size, frame, suffix):
+    url = gs._normalise_size(_PHOTO, *size)
+    assert gs.sized_photo_url(url, *size, frame) == _PHOTO + suffix
+
+
+def test_sized_photo_url_keeps_small_photos_unknown_sizes_and_other_links():
+    small = gs._normalise_size(_PHOTO, 1600, 1200)
+    assert gs.sized_photo_url(small, 1600, 1200, (1920, 1080)) == small
+    unknown = gs._normalise_size(_PHOTO, None, None)
+    assert gs.sized_photo_url(unknown, None, None, (1280, 720)) == unknown
+    other = "https://immich.example/api/assets/1/thumbnail?size=preview"
+    assert gs.sized_photo_url(other, 4032, 3024, (1920, 1080)) == other

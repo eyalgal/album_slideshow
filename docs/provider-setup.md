@@ -125,6 +125,7 @@ Google Photos. No additional per-photo sensors are created.
 - Public shared albums only (link sharing must be enabled)
 - Up to 20,000 photos per album
 - Videos are skipped
+- Photos are downloaded at the size the slideshow shows them, set by **Max resolution** (up to 4K)
 - Internet connection required
 - Home Assistant reads the album straight from Google. The shared link is not sent to any other service
 - Relies on Google's public web endpoints; if Google changes them, album refreshes fail until the integration is updated, and the slideshow keeps showing the cached list
