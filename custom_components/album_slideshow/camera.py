@@ -1736,9 +1736,12 @@ class AlbumSlideshowCamera(Camera):
                 self._index = (self._index + 1) % count
             return
 
-        bias = getattr(self.store, "shuffle_age_bias", DEFAULT_SHUFFLE_AGE_BIAS)
-        self._index = self._next_age_weighted_index(items, bias) if bias else self._next_random_index(count, items)
+        self._index = self._draw_random_index(count, items)
         self._remember_recent(items[self._index].url, count)
+
+    def _draw_random_index(self, count: int, items: list) -> int:
+        bias = getattr(self.store, "shuffle_age_bias", DEFAULT_SHUFFLE_AGE_BIAS)
+        return self._next_age_weighted_index(items, bias) if bias else self._next_random_index(count, items)
 
     def _remember_recent(self, url: str, count: int) -> None:
         self._recent_urls.append(url)
@@ -1794,13 +1797,17 @@ class AlbumSlideshowCamera(Camera):
         self._remember_recent(url, count)
 
     def _peek_advance(self, count: int, items: list) -> None:
-        """Advance _index without committing to random-order bookkeeping.
+        """Move the orientation-avoid search to its next candidate.
 
-        Used by the orientation-avoid search so that rejected candidates
-        don't burn through the random cycle and cause premature repeats.
+        Random order draws the next photo of the shuffle, so each photo still
+        comes up once per cycle. A candidate is only remembered as recently
+        shown once it is used.
         """
         if count <= 0:
             self._index = 0
+            return
+        if self.store.order_mode == ORDER_RANDOM:
+            self._index = self._draw_random_index(count, items)
             return
         self._index = (self._index + 1) % count
 
@@ -1938,14 +1945,16 @@ class AlbumSlideshowCamera(Camera):
     ) -> tuple[Image.Image | None, dict | None]:
         """Skip-mismatch variant of ``_compose_for_index``.
 
-        Walks forward (peek-advancing for non-matches) until it finds an
-        image whose orientation matches the canvas, then composes it.
+        Moves to the next candidate (see ``_peek_advance``) until it finds an
+        image whose orientation matches the canvas, then composes it. The
+        index stays on that photo, so the slide's details describe it.
         """
         count = len(items)
         if count <= 0:
             return None, None
 
         start = self._index
+        remember = self.store.order_mode == ORDER_RANDOM
 
         for _ in range(min(count, _SKIP_SEARCH_LIMIT)):
             cur = items[self._index]
@@ -1955,8 +1964,8 @@ class AlbumSlideshowCamera(Camera):
                 if meta_portrait != is_portrait_canvas:
                     self._peek_advance(count, items)
                     continue
-                if self._index != start:
-                    self._do_advance(count, items)
+                if remember and self._index != start:
+                    self._remember_recent(cur.url, count)
                 return await self._compose_single(cur, width, height, fill_mode)
 
             b = await self._fetch_bytes(cur.url)
@@ -1968,8 +1977,8 @@ class AlbumSlideshowCamera(Camera):
                 if ip.is_portrait_item(cur, img) != is_portrait_canvas:
                     self._peek_advance(count, items)
                     continue
-                if self._index != start:
-                    self._do_advance(count, items)
+                if remember and self._index != start:
+                    self._remember_recent(cur.url, count)
                 await self._ensure_enriched(cur)
                 composed = await self._async_image_job(
                     ip.render_image, img, fill_mode, width, height, self._crop_hints(cur),

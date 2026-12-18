@@ -81,7 +81,7 @@ and the bias control only for **Random**. Other ordering modes ignore the bias.
 |------|----------|
 | **Pair** | Display two mismatched images side by side. The second photo counts as shown, so it doesn't come back later in the same pass through the album. **Pair partner** can pick it from the same day in other years |
 | **Single** | Render single image using selected fill mode |
-| **Avoid** | Skip mismatched images |
+| **Avoid** | Skip mismatched images. In random order, each matching photo is still shown once per pass through the album |
 
 ### Fill Modes
 
