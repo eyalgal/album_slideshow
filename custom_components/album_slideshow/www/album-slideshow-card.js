@@ -33,7 +33,7 @@
  *                           # allows it, falling back to that button.
  */
 
-const VERSION = "1.19.0";
+const VERSION = "1.19.1";
 
 const ANIMATED_TRANSITIONS = [
   "fade",
