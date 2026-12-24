@@ -7,12 +7,18 @@
 [![Community Forum](https://img.shields.io/badge/Community-Forum-5294E2.svg)](https://community.home-assistant.io/t/album-slideshow-google-photos-local/996986)
 [![Buy Me A Coffee](https://img.shields.io/badge/buy_me_a-coffee-yellow)](https://www.buymeacoffee.com/eyalgal)
 
-<img width="800" alt="Album Slideshow dashboard preview" src="https://github.com/user-attachments/assets/591b3541-5e2a-43d0-a97a-145f365cff94" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/eyalgal/album_slideshow/main/docs/hero-dark.webp">
+  <img width="800" alt="A kitchen dashboard on a wall tablet: slideshow photos change with a slide, a fade and a wipe behind a big clock, the date and the weather, next to a pizza timer from an Echo, the temperature, lights and appliances" src="https://raw.githubusercontent.com/eyalgal/album_slideshow/main/docs/hero-light.webp">
+</picture>
 
-Turn a photo album, self-hosted library, or local/NAS folder into a Home Assistant
-camera slideshow. The included dashboard card adds smooth transitions, captions,
-and optional photo controls. Adjust slideshow settings live through Home
-Assistant entities.
+<sub>Also on this dashboard: an Echo timer in [Simple Timer Card](https://github.com/eyalgal/simple-timer-card).</sub>
+
+Turn your photos into a slideshow for Home Assistant. Album Slideshow plays
+albums from Google Photos, iCloud, Immich, a NAS and [other sources](#supported-sources)
+as a camera, and its dashboard card adds smooth transitions, a clock, weather,
+and captions with each photo's place and date. It suits a wall tablet, a bedside
+screen or a card on any dashboard.
 
 ## Documentation
 
@@ -25,18 +31,30 @@ Assistant entities.
 <a id="-what-this-integration-does"></a><a id="-key-features"></a><a id="-slideshow-camera"></a>
 ## Features
 
-- Automatic slideshows with adjustable timing, album refresh, and manual Previous/Next.
-- Pause/resume, an optional pause while no dashboard is showing the slideshow, and a configurable rendered-frame buffer for quick navigation.
-- Hide and restore photos per slideshow without changing the source library.
-- Optional on-demand or always-visible navigation and photo-management controls.
-- Pair portrait or landscape photos, optionally from the same day in other years;
-  choose cover, contain, or blur with adjustable blur brightness; and set the aspect ratio.
-- Browser-side transitions and date, location, or description captions when the source provides them.
-- Clock, date, and weather captions, with optional colored weather icons and
-  big clock layouts that size with the card.
-- Dashboard card and editor in 10 languages, following your Home Assistant profile.
-- Random or album order, capture/upload date ordering, and date filters including **On this day**.
-- Optional Immich video and Live Photo playback in the dashboard card, with sound.
+**On your dashboard**
+
+- Smooth transitions between photos, including fade, slide, wipe and zoom.
+- Big clock layouts with today's date and the weather, sized to fit the card.
+- Captions with the photo's date, place, description or camera details, when the source provides them.
+- The card and its editor in 10 languages, following your Home Assistant profile.
+- Optional controls to move between slides, pause, and hide photos.
+- Immich videos and Live Photos, with optional sound.
+
+**Choosing what plays**
+
+- Random order, album order, or by the date photos were taken or added.
+- Date filters, including **On this day**.
+- Hide and restore photos per slideshow, without changing your library.
+
+**Fitting the screen**
+
+- Pairs of portrait or landscape photos on one slide, optionally from the same day in other years.
+- Cover, contain, or a blurred background with adjustable brightness, in the aspect ratio you choose.
+
+**Automation**
+
+- Change settings live through Home Assistant entities, and use actions for slides, refresh and hidden photos.
+- Pause manually, or automatically while no dashboard is showing the slideshow.
 
 <a id="-image-sources"></a><a id="️-setup-guide"></a>
 ## Supported Sources
@@ -80,18 +98,10 @@ sources provide dates, locations, and descriptions.
    inside that folder, not in another nested directory.
 3. Restart Home Assistant and add the integration from **Devices & services**.
 
-<a id="upgrading-to-v1110"></a>
-### Updating
-
-Install the update from **Settings > Updates** (or HACS on Home Assistant
-2026.10 or older), restart Home Assistant, and reload the dashboard.
-See the [release notes](https://github.com/eyalgal/album_slideshow/releases)
-for version-specific upgrade instructions.
-
 <a id="-album-slideshow-card"></a>
 ## Add a Dashboard Card
 
-<img src="https://raw.githubusercontent.com/eyalgal/album_slideshow/main/docs/weather-caption.jpg" alt="Photo with a weather icon and temperature, a clock, and the photo's date and place" width="500">
+<img src="https://raw.githubusercontent.com/eyalgal/album_slideshow/main/docs/caption-sizes.jpg" alt="The big clock caption at Small, Medium and Large" width="800">
 
 In the dashboard editor, add an **Album Slideshow** card and select your camera.
 The card is registered automatically; no separate card download or manual
@@ -109,7 +119,8 @@ Replace the example entity with your slideshow camera.
 
 <a id="full-options"></a><a id="notes-6"></a><a id="-transitions"></a>
 See the [Card Guide](docs/card-guide.md#full-options) for full YAML options,
-transitions, and captions.
+transitions, and [caption styles](docs/card-guide.md#caption-styles) such as the
+big clock above.
 
 ### Hide Photos From a Slideshow
 
@@ -133,7 +144,7 @@ Without the sync blueprint, the background can lag behind the camera, so
 ## Settings and Automation
 
 <a id="-runtime-configuration"></a><a id="-filter--order-by-date"></a>
-- [Runtime settings](docs/reference.md#runtime-configuration): timing, ordering, date filters, resolution, and cache limits.
+- [Runtime settings](docs/reference.md#runtime-configuration): timing, ordering, date filters, resolution, and [image cache size](docs/reference.md#image-cache-size).
 
 <a id="-smart-rendering-engine"></a><a id="orientation-mismatch-handling"></a><a id="fill-modes"></a><a id="layout-options"></a><a id="-transparent-divider"></a>
 - [Rendering options](docs/reference.md#rendering-options): pairing, fill modes, aspect ratios, and transparent dividers.
@@ -173,3 +184,13 @@ If you find the integration useful, you can support its development:
 <a href="https://coff.ee/eyalgal" target="_blank">
   <img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="60">
 </a>
+
+## Photo Credits
+
+The screenshots use these photos from Wikimedia Commons, cropped and with captions added:
+
+- [Valley View](https://commons.wikimedia.org/wiki/File:Valley_View_Yosemite_August_2013_panorama.jpg) by King of Hearts, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- [California ground squirrel](https://commons.wikimedia.org/wiki/File:Kalifornischer_Ziesel_Yosemite_2013.jpg) by Tuxyso, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- [Grizzly Giant](https://commons.wikimedia.org/wiki/File:Yosemite_National_Park_%28CA,_USA%29,_Mariposa_Grove_of_Giant_Sequoias,_Grizzly_Giant_--_2022_--_2752.jpg) by Dietmar Rabich, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+
+The edited screenshots are shared under the same licenses as their photos.
