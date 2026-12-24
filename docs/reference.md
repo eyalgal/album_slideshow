@@ -75,6 +75,22 @@ and the bias control only for **Random**. Other ordering modes ignore the bias.
 
 ## Rendering Options
 
+### Image Cache Size
+
+The **Image cache usage** sensor has these attributes to help you choose a size:
+
+| Attribute | Description |
+|-----------|-------------|
+| `cached_photos` | Photos in the cache now |
+| `total_photos` | Photos in the slideshow, after date filters and hidden photos |
+| `estimated_full_size_mb` | Estimated cache size that would hold every photo, based on the photos cached so far |
+| `hit_rate_percent` | How often a photo was already in the cache, since Home Assistant started |
+
+Either keep the default or set a size above `estimated_full_size_mb`. Sizes in
+between help little: a slideshow usually shows every photo once before any
+repeats, so a photo has often left the cache by the time it comes back. The
+default is fine for most albums, since upcoming slides are prepared in advance.
+
 ### Orientation Mismatch Handling
 
 | Mode | Behavior |
@@ -177,7 +193,7 @@ along with the [runtime controls](#runtime-configuration) above.
 | Album title | All | Title of the source album; a Google slideshow that combines several albums shows its own name |
 | Media count | All | Number of images currently available |
 | Hidden photos | All | Number of persisted exclusions for this slideshow |
-| Image cache usage *(diagnostic)* | All | Current download cache size in MB |
+| Image cache usage *(diagnostic)* | All | Current download cache size in MB, with [cache statistics](#image-cache-size) as attributes |
 | Enrichment progress *(diagnostic)* | Local folder / Immich / Nextcloud / Ente / UGREEN / opted-in Google enrichment | Percent of items whose enabled metadata work has been processed. Google reuses this diagnostic sensor for camera metadata and optional GPS scans; UGREEN uses it for per-photo GPS lookups. Attributes include `phase`, `exif_done`/`exif_total`, `geocode_done`/`geocode_total`. |
 
 ## Camera Attributes

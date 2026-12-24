@@ -296,15 +296,22 @@ class _DownloadCache:
         self._cache: "OrderedDict[str, bytes]" = OrderedDict()
         self._total_bytes: int = 0
         self._max_bytes: int = max(max_bytes, 1)
+        self.hits = 0
+        self.misses = 0
 
     @property
     def total_bytes(self) -> int:
         return self._total_bytes
 
+    def __len__(self) -> int:
+        return len(self._cache)
+
     def get(self, url: str) -> bytes | None:
         data = self._cache.get(url)
         if data is None:
+            self.misses += 1
             return None
+        self.hits += 1
         self._cache.move_to_end(url)
         return data
 
@@ -715,6 +722,22 @@ class AlbumSlideshowCamera(Camera):
     @property
     def cache_usage_mb(self) -> float:
         return round(self._download_cache.total_bytes / (1024 * 1024), 1)
+
+    @property
+    def cache_stats(self) -> dict[str, int | None]:
+        """How well the image cache fits the photos being shown."""
+        cache = self._download_cache
+        cached = len(cache)
+        photos = len(self._effective_items())
+        lookups = cache.hits + cache.misses
+        return {
+            "cached_photos": cached,
+            "total_photos": photos,
+            "estimated_full_size_mb": (
+                math.ceil(cache.total_bytes / cached * photos / _MB) if cached else None
+            ),
+            "hit_rate_percent": round(100 * cache.hits / lookups) if lookups else None,
+        }
 
     def _effective_items(self) -> list[MediaItem]:
         """Return the playlist after applying the date filter and order mode.
