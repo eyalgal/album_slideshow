@@ -2648,7 +2648,7 @@ test("clock styles render their rows with the style's classes", () => withFakeDo
   const [today, clockRow] = clockBox.children;
   assert.ok(today.textContent.length > 0 && !today.classList.contains("cap-row"));
   assert.ok(clockRow.classList.contains("cap-clock-row"));
-  assert.equal(JSON.stringify(clockRow.children.map(part => part.className)), '["cap-part cap-clock","cap-part cap-clock-weather"]');
+  assert.equal(JSON.stringify(clockRow.children.map(part => part.className)), '["cap-part cap-clock","cap-part cap-clock-weather cap-with-icon"]');
   assert.ok(photoBox.classList.contains("cap-align-right"));
   const inline = captionBoxes(container.children[1])[1].children[0];
   assert.ok(inline.classList.contains("cap-inline"));
@@ -2971,4 +2971,32 @@ test("captions translate the video version and mark right-to-left languages", ()
     assert.match(box.textContent, /^סרטון מקודד מחדש · /);
     assert.equal(box.classList.contains("cap-rtl"), true);
   });
+}));
+
+test("a weather icon leads its temperature in right-to-left captions", () => withFakeDocument(() => {
+  const partsFor = (language, style) => {
+    const { card, container } = captionCard({ caption: {
+      style, show: ["weather", "current_time"], weather_entity: "weather.home", weather_display: "icon_temperature",
+    } }, {
+      locale: { language },
+      states: { "weather.home": { entity_id: "weather.home", state: "sunny", attributes: { temperature: -5 } } },
+      formatEntityState: () => "sunny",
+      formatEntityAttributeValue: () => "-5 °C",
+    });
+    card._renderCaptions({ caption_frames: [{}] }, false);
+    const elements = captionBoxes(container.children[0])[0].descendants();
+    return {
+      withIcon: elements.filter(element => element.classList.contains("cap-with-icon")),
+      withoutIcon: elements.filter(element => /^\d+:\d\d/.test(element.textContent)),
+    };
+  };
+  for (const [style, temperature] of [["stacked", "-5 °C"], ["big_clock", "-5°"], ["big_clock_side", "-5°"]]) {
+    const hebrew = partsFor("he", style);
+    assert.equal(hebrew.withIcon.length, 1, style);
+    // The minus sign stays in front of the number. Hebrew formatting adds a direction mark to it.
+    assert.equal(hebrew.withIcon[0].textContent.replace("\u200e", ""), `\u2068${temperature}\u2069`);
+    assert.ok(hebrew.withoutIcon.every(element => !element.classList.contains("cap-with-icon")));
+    assert.equal(partsFor("en", style).withIcon[0].textContent, temperature);
+  }
+  assert.match(source, /\.cap-rtl \.cap-with-icon \{ direction: rtl;/);
 }));

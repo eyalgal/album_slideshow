@@ -1234,6 +1234,7 @@ function createAlbumSlideshowCardClass(Base) {
         .cap-align-center .cap-row { justify-content: center; }
         .cap-align-right .cap-row { justify-content: flex-end; }
         .cap-rtl .cap-row { direction: rtl; }
+        .cap-rtl .cap-with-icon { direction: rtl; unicode-bidi: isolate; }
         .cap-rtl.cap-align-left .cap-row { justify-content: flex-end; }
         .cap-rtl.cap-align-right .cap-row { justify-content: flex-start; }
         /* On the row, so a part's own text direction can't move the dot. */
@@ -1251,7 +1252,7 @@ function createAlbumSlideshowCardClass(Base) {
         .cap-clock-row { flex-wrap: nowrap; column-gap: 0.35em; }
         .cap-clock-weather { font-size: 1.3em; }
         .cap-style-big_clock .cap-icon, .cap-style-big_clock_side .cap-icon {
-          width: 1.3em; height: 1.3em; margin: -0.15em 0.2em -0.15em 0;
+          width: 1.3em; height: 1.3em; margin-block: -0.15em; margin-inline: 0 0.2em;
         }
         #photo-controls { position: absolute; right: 8px; max-width: calc(100% - 16px); ${toolbarEdge}: 8px; z-index: 3; }
         .cap-box.cap-shadow {
@@ -1264,7 +1265,7 @@ function createAlbumSlideshowCardClass(Base) {
           text-shadow: 0 0.04em 0.12em rgba(0, 0, 0, 0.6), 0 0 0.6em rgba(0, 0, 0, 0.3);
         }
         .cap-shadow .cap-clock { text-shadow: 0 0.015em 0.06em rgba(0, 0, 0, 0.45), 0 0 0.3em rgba(0, 0, 0, 0.25); }
-        .cap-icon { display: inline-block; width: 1.8em; height: 1.8em; margin: 0 0.12em 0 -0.1em; vertical-align: middle; }
+        .cap-icon { display: inline-block; width: 1.8em; height: 1.8em; margin-inline: -0.1em 0.12em; vertical-align: middle; }
         .cap-icon svg { display: block; width: 100%; height: 100%; }
         .cap-shadow .cap-icon { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
         .cap-icon .sun { fill: var(--weather-icon-sun-color, #fdd93c); }
@@ -2279,10 +2280,11 @@ function createAlbumSlideshowCardClass(Base) {
 
   _syncCaptionRow(box, row, visible) {
     const line = this._captionChild(box, row.key, () => document.createElement("div"));
-    const hidden = (part) => (visible && part.kind !== visible ? " cap-ph" : "");
+    const extraClasses = (part) => (visible && part.kind !== visible ? " cap-ph" : "") +
+      (typeof part.content === "string" ? "" : " cap-with-icon");
     if (!row.className) {
       const [part] = row.parts;
-      line.className = `cap-line${part.className ? ` ${part.className}` : ""}${hidden(part)}`;
+      line.className = `cap-line${part.className ? ` ${part.className}` : ""}${extraClasses(part)}`;
       line.style.fontWeight = part.weight ? String(part.weight) : "";
       this._setCaptionContent(line, part.content);
       return line;
@@ -2293,7 +2295,7 @@ function createAlbumSlideshowCardClass(Base) {
     line._captionIcon = null;
     this._placeCaptionChildren(line, row.parts.map((part) => {
       const span = this._captionChild(line, part.field, () => document.createElement("span"));
-      span.className = `cap-part${part.className ? ` ${part.className}` : ""}${hidden(part)}`;
+      span.className = `cap-part${part.className ? ` ${part.className}` : ""}${extraClasses(part)}`;
       span.style.fontWeight = part.weight ? String(part.weight) : "";
       this._setCaptionContent(span, part.content);
       return span;
@@ -2353,7 +2355,9 @@ function createAlbumSlideshowCardClass(Base) {
       }
       icon.alt = content.label;
     }
-    if (element._captionText.data !== content.text) element._captionText.data = content.text;
+    // Isolated, so "-5°" keeps its order beside the icon in right-to-left text.
+    const text = RTL_LANGUAGES.has(cardLanguage(this._hass)) ? `\u2068${content.text}\u2069` : content.text;
+    if (element._captionText.data !== text) element._captionText.data = text;
   }
 
   _locale() {
