@@ -308,6 +308,8 @@ Polish, Spanish and Swedish. Other languages show the card's own text in
 English; dates and weather are still in your language. In Hebrew, caption text
 runs right to left, while caption positions stay where you put them.
 
+![The same card in German, French and Hebrew](caption-languages.jpg)
+
 Place names, descriptions and file names are shown as the photo source
 provides them.
 
