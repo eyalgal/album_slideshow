@@ -2773,3 +2773,202 @@ test("frames are requested at the card's size, rounded up to a step", () => {
     delete context.devicePixelRatio;
   }
 });
+
+// -- languages ---------------------------------------------------------------
+
+const translationsDir = path.join(__dirname, "../custom_components/album_slideshow/www/translations");
+const languages = fs.readdirSync(translationsDir).map(name => name.replace(".json", ""));
+const readLanguage = language => JSON.parse(fs.readFileSync(path.join(translationsDir, `${language}.json`), "utf8"));
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+function newEditor() {
+  const Editor = vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", context);
+  return new Editor();
+}
+
+/** Run with one language loaded, as if its file had been fetched. */
+function withLanguage(language, run) {
+  context.testTable = readLanguage(language);
+  vm.runInContext(`translations.set("${language}", testTable)`, context);
+  try {
+    return run({ locale: { language } });
+  } finally {
+    vm.runInContext("translations.clear()", context);
+  }
+}
+
+/** Every English text the card and its editor can show. */
+function cardTexts() {
+  const texts = new Set();
+  for (const [, text] of source.matchAll(/(?:this\._t|localize)\((?:this\._hass, )?"([^"]+)"/g)) texts.add(text);
+  for (const [, name] of source.matchAll(/^const (\w+_OPTIONS) = \[/gm)) {
+    for (const option of vm.runInContext(name, context)) texts.add(option.label).add(option.key || option.label);
+  }
+  const editor = newEditor();
+  editor._t = text => { texts.add(text); return text; };
+  const names = new Set([...source.matchAll(/\bname: "(\w+)"/g)].map(match => match[1]));
+  for (const name of vm.runInContext("LIVE_FIELDS", context)) names.add(`live_${name}`);
+  for (const name of names) {
+    editor._computeLabel({ name });
+    editor._computeHelper({ name });
+  }
+  // Names, and labels that are the same in every language.
+  for (const name of ["Home Assistant", "ISO", "Meteocons", "Yr"]) texts.delete(name);
+  return texts;
+}
+
+test("each language file translates everything the card can show", () => {
+  assert.deepEqual(languages.sort(), [...vm.runInContext("TRANSLATED_LANGUAGES", context)].sort());
+  const texts = [...cardTexts(),
+    "Waiting for first frame...", "Preparing next photo...", "No matching photos", "All photos hidden",
+    "Camera not ready", "Failed to load slide", "Resume slideshow", "Pause slideshow", "Undo hide", "Close",
+    "Original video", "Transcoded video", "Video", "Mute video", "Unmute video"];
+  assert.ok(texts.length > 180);
+  const placeholders = text => (text.match(/\{\w+\}/g) || []).sort().join();
+  const english = Object.keys(readLanguage("de")).sort();
+  for (const language of languages) {
+    const table = readLanguage(language);
+    assert.deepEqual(texts.filter(text => !table[text]), [], language);
+    assert.deepEqual(Object.keys(table).sort(), english, language);
+    for (const [text, translated] of Object.entries(table)) assert.equal(placeholders(translated), placeholders(text), `${language}: ${text}`);
+  }
+});
+
+test("each language file covers the integration's setting options", () => {
+  const constants = fs.readFileSync(path.join(__dirname, "../custom_components/album_slideshow/const.py"), "utf8");
+  const values = [...constants.matchAll(/^(?:ORIENTATION_MISMATCH|ORDER|DATE_FILTER|MISSING_DATE|PAIR_PARTNER)_\w+ = "(\w+)"/gm)].map(match => match[1]);
+  assert.ok(values.length >= 20);
+  const humanize = vm.runInContext("humanizeOption", context);
+  const german = readLanguage("de");
+  assert.deepEqual(values.map(value => humanize(value)).filter(label => !german[label]), []);
+});
+
+test("the language follows the user's Home Assistant setting, then the browser", () => {
+  const language = hass => { context.hassUnderTest = hass; return vm.runInContext("cardLanguage(hassUnderTest)", context); };
+  assert.equal(language({ locale: { language: "es-419" }, language: "de" }), "es");
+  assert.equal(language({ language: "de" }), "de");
+  assert.equal(language({ locale: { language: "iw" } }), "he");
+  assert.equal(language({ locale: { language: "zh-Hans" } }), "zh");
+  context.navigator = { language: "sv-SE" };
+  try {
+    assert.equal(language(undefined), "sv");
+  } finally {
+    delete context.navigator;
+  }
+  assert.equal(language(undefined), "en");
+});
+
+test("text without a translation shows in English", () => withLanguage("de", hass => {
+  context.hassUnderTest = hass;
+  assert.equal(vm.runInContext('localize(hassUnderTest, "Cancel")', context), "Abbrechen");
+  assert.equal(vm.runInContext('localize(hassUnderTest, "Brand new text")', context), "Brand new text");
+  assert.equal(vm.runInContext('localize({ locale: { language: "pt" } }, "Cancel")', context), "Cancel");
+  assert.equal(vm.runInContext('localize(hassUnderTest, "Restore {name}", { name: "$& {count}.jpg" })', context), "$& {count}.jpg wiederherstellen");
+}));
+
+test("a language is fetched once, retried on failure, and applied when it arrives", async () => {
+  const timers = useFakeTimers();
+  const requests = [];
+  context.fetch = async url => {
+    requests.push(url);
+    return requests.length === 1 ? { ok: false } : { ok: true, json: async () => ({ Cancel: "Annulla" }) };
+  };
+  try {
+    const applied = [];
+    const first = {};
+    const second = {};
+    context.follow = (owner, language) => {
+      context.followOwner = owner;
+      context.followApply = () => applied.push([owner, language]);
+      vm.runInContext(`followLanguage(followOwner, { locale: { language: "${language}" } }, followApply)`, context);
+    };
+    context.follow(first, "it");
+    context.follow(second, "it");
+    context.follow(first, "it");
+    await flush();
+    assert.equal(requests.length, 1);
+    assert.deepEqual(applied, []);
+    timers.runAll();
+    await flush();
+    assert.deepEqual(applied, [[first, "it"], [second, "it"]]);
+    assert.match(requests[1], /^\/album_slideshow_static\/translations\/it\.json\?v=\d/);
+    // English needs no file; switching back to it still redraws.
+    context.follow({}, "en");
+    context.follow(first, "en");
+    await flush();
+    assert.equal(requests.length, 2);
+    assert.deepEqual(applied[2], [first, "en"]);
+  } finally {
+    timers.restore();
+    delete context.fetch;
+    delete context.follow;
+    vm.runInContext("translations.clear(); translationLoads.clear()", context);
+  }
+});
+
+test("the editor shows options, help and date examples in the user's language", () => withLanguage("de", hass => {
+  const editor = newEditor();
+  editor._hass = { ...hass, states: { "select.order": { state: "random", attributes: { options: ["random", "newest_taken", "future_option"] } } } };
+  editor.setConfig({ entity: "camera.test", caption: { show: ["date", "current_time"] } });
+  const field = name => editor._captionSchema().find(item => item.name === name).selector.select.options;
+  assert.equal(editor._schema()[1].title, "Darstellung");
+  assert.equal(editor._computeLabel({ name: "caption_position" }), "Position");
+  assert.equal(editor._computeHelper({ name: "caption_size" }), "Richtet sich nach der Größe der Karte.");
+  assert.equal(field("caption_position").find(option => option.value === "top-left").label, "Oben links");
+  assert.equal(field("caption_date_format").find(option => option.value === "full").label, "Vollständig (16. August 2014)");
+  assert.equal(JSON.stringify(editor._liveSelectOptions("select.order").map(option => option.label)),
+    '["Zufällig","Zuletzt aufgenommen","Future Option"]');
+}));
+
+test("the same English word can have a different translation in each list", () => withLanguage("sv", hass => {
+  const editor = newEditor();
+  editor._hass = hass;
+  const medium = name => vm.runInContext(name, context).find(option => option.value === "medium");
+  assert.equal(editor._optionLabel(medium("CAPTION_SIZE_OPTIONS")), "Medelstor");
+  assert.equal(editor._optionLabel(medium("CAPTION_WEIGHT_OPTIONS")), "Medium");
+  assert.equal(editor._optionLabel(medium("CAPTION_DATE_FORMAT_OPTIONS")), "Medellångt");
+  editor._hass = { locale: { language: "en" } };
+  assert.equal(editor._optionLabel(medium("CAPTION_WEIGHT_OPTIONS")), "Medium");
+}));
+
+test("English date examples read as before", () => {
+  const editor = newEditor();
+  editor._hass = { locale: { language: "en" } };
+  assert.equal(JSON.stringify(editor._dateFormatOptions().map(option => option.label)), JSON.stringify([
+    "Medium (Aug 16, 2014)", "Full (August 16, 2014)", "Month & year (August 2014)", "Year (2014)",
+    "Numeric (8/16/2014)", "Weekday (Saturday, August 16, 2014)", "Short weekday (Sat, Aug 16)",
+    "Relative (3 years ago)", "Date + relative (16 August 2014 - 3 years ago)",
+  ]));
+});
+
+test("custom date formats use the month form that follows a day", () => {
+  const card = Object.create(Card.prototype);
+  const date = "2014-08-16T12:00:00Z";
+  card._hass = { locale: { language: "pl" } };
+  assert.equal(card._formatDate(date, "D MMMM YYYY", "UTC"), "16 sierpnia 2014");
+  assert.equal(card._formatDate(date, "MMMM YYYY", "UTC"), "sierpień 2014");
+  card._hass = { locale: { language: "en" } };
+  assert.equal(card._formatDate(date, "D MMMM YYYY", "UTC"), "16 August 2014");
+  // Languages that write the month as a number after a day keep its name.
+  card._hass = { locale: { language: "ja" } };
+  assert.equal(card._formatDate(date, "D MMMM", "UTC"), "16 8月");
+});
+
+test("captions translate the video version and mark right-to-left languages", () => withFakeDocument(() => {
+  const frame = { video_version: "transcoded", video_bitrate_mbps: 3.1 };
+  const boxFor = hass => {
+    const { card, container } = captionCard({ caption: { show: ["video_version"] } }, hass);
+    card._renderCaptions({ caption_frames: [frame] }, false);
+    return captionBoxes(container.children[1])[0];
+  };
+  withLanguage("de", hass => {
+    const box = boxFor(hass);
+    assert.equal(box.textContent, "Transkodiertes Video · 3,1 Mbps");
+    assert.equal(box.classList.contains("cap-rtl"), false);
+  });
+  withLanguage("he", hass => {
+    const box = boxFor(hass);
+    assert.match(box.textContent, /^סרטון מקודד מחדש · /);
+    assert.equal(box.classList.contains("cap-rtl"), true);
+  });
+}));

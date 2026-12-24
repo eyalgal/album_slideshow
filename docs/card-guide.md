@@ -300,6 +300,17 @@ captions:
     position: bottom-right
 ```
 
+### Languages
+
+The card and its editor follow the language set in your Home Assistant profile.
+They're available in English, Danish, Dutch, French, German, Hebrew, Italian,
+Polish, Spanish and Swedish. Other languages show the card's own text in
+English; dates and weather are still in your language. In Hebrew, caption text
+runs right to left, while caption positions stay where you put them.
+
+Place names, descriptions and file names are shown as the photo source
+provides them.
+
 ### Full-Screen Dashboard Example
 
 ![Full-screen photo dashboard with a clock, temperature, and photo date and location](fullscreen-dashboard.jpg)

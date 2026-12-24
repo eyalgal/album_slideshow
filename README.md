@@ -34,6 +34,7 @@ Assistant entities.
 - Browser-side transitions and date, location, or description captions when the source provides them.
 - Clock, date, and weather captions, with optional colored weather icons and
   big clock layouts that size with the card.
+- Dashboard card and editor in 10 languages, following your Home Assistant profile.
 - Random or album order, capture/upload date ordering, and date filters including **On this day**.
 - Optional Immich video and Live Photo playback in the dashboard card, with sound.
 
@@ -155,7 +156,7 @@ Without the sync blueprint, the background can lag behind the camera, so
 - Videos play only from Immich, and only in the Album Slideshow card; other sources show still images.
 - <a id="-exif--location-local--nas--immich--photoprism--synology--nextcloud--ente"></a>Metadata varies by source. See [provider capabilities](docs/provider-setup.md#choose-a-provider) and the [EXIF privacy settings](docs/provider-setup.md#exif-capture-date-and-location).
 - HEIC/HEIF support depends on the codecs available in your Home Assistant installation.
-- <a id="google-photos-1"></a>See [Google Photos limits](docs/provider-setup.md#google-photos-limits), including the scraper fallback and cached albums.
+- <a id="google-photos-1"></a>See [Google Photos limits](docs/provider-setup.md#google-photos-limits), including cached albums.
 - <a id="immich-1"></a>See [Immich requirements](docs/provider-setup.md#immich-limits) and [legacy iCloud troubleshooting](docs/provider-setup.md#troubleshooting-slow-legacy-albums).
 - Renaming a local file or reimporting an asset can change its identity. See [photo identity and exclusions](docs/card-guide.md#storage-and-photo-identity).
 

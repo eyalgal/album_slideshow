@@ -210,6 +210,71 @@ const DATE_FORMAT_PRESETS = {
   weekday_short: { weekday: "short", month: "short", day: "numeric" },
 };
 
+// Languages with a file in ``translations/``, keyed by the English text.
+// Text without a translation shows in English.
+const TRANSLATED_LANGUAGES = new Set(["da", "de", "es", "fr", "he", "it", "nl", "pl", "sv"]);
+const RTL_LANGUAGES = new Set(["ar", "fa", "he", "ur"]);
+const TRANSLATION_PATH = "/album_slideshow_static/translations";
+const translations = new Map();
+const translationLoads = new Map();
+
+/** The user's Home Assistant language, or the browser's. */
+function cardLocale(hass) {
+  return hass?.locale?.language || hass?.language ||
+    (typeof navigator !== "undefined" && navigator.language) || "en";
+}
+
+function cardLanguage(hass) {
+  const language = cardLocale(hass).toLowerCase().split(/[-_]/)[0];
+  return language === "iw" ? "he" : language;
+}
+
+/** Translate English ``text`` and fill in its ``{name}`` placeholders. */
+function localize(hass, text, values = {}) {
+  const translated = translations.get(cardLanguage(hass))?.[text] || text;
+  return translated.replace(/\{(\w+)\}/g, (match, name) => (Object.hasOwn(values, name) ? String(values[name]) : match));
+}
+
+async function fetchTranslations(language) {
+  if (typeof fetch !== "function") return;
+  for (const delay of [0, 5000, 30000]) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    try {
+      const response = await fetch(`${TRANSLATION_PATH}/${language}.json?v=${VERSION}`);
+      if (response.ok) {
+        translations.set(language, await response.json());
+        return;
+      }
+    } catch (_) {
+      /* offline or restarting; try again */
+    }
+  }
+}
+
+/** Load the language ``hass`` uses and call ``apply`` when its text is ready. */
+function followLanguage(owner, hass, apply) {
+  const language = cardLanguage(hass);
+  if (owner._language === language) return;
+  const first = owner._language === undefined;
+  owner._language = language;
+  const translated = TRANSLATED_LANGUAGES.has(language);
+  if (first && !translated) return;
+  if (translated && !translationLoads.has(language)) translationLoads.set(language, fetchTranslations(language));
+  Promise.resolve(translationLoads.get(language)).then(() => {
+    if (owner._language === language) apply();
+  });
+}
+
+/** The month's name. Some languages inflect it after a day: "16 sierpnia". */
+function longMonthName(date, locale, withDay, timeZone) {
+  if (withDay) {
+    const month = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone })
+      .formatToParts(date).find((part) => part.type === "month")?.value;
+    if (/\p{L}/u.test(month || "")) return month;
+  }
+  return new Intl.DateTimeFormat(locale, { month: "long", timeZone }).format(date);
+}
+
 /** Identify album_slideshow camera entities by their distinctive
  * ``frame_id`` attribute, which no other camera integration emits. */
 function isAlbumSlideshowCamera(state) {
@@ -239,6 +304,8 @@ class PhotoControls {
         button:disabled { opacity: .4; cursor: default; }
         button:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; }
         .toolbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); width: 300px; max-width: 100%; box-sizing: border-box; gap: 4px 12px; padding: 4px; border-radius: 6px; background: var(--card-background-color, #fff); color: var(--primary-text-color, #222); }
+        /* Playback and paging arrows keep their order in right-to-left languages. */
+        .toolbar, .pagination { direction: ltr; }
         .control-group { display: flex; gap: 4px; justify-content: center; }
         .icon { width: 44px; height: 44px; padding: 10px; flex: 0 0 44px; }
         ha-icon { --mdc-icon-size: 22px; }
@@ -284,6 +351,28 @@ class PhotoControls {
     this._root.getElementById("undo").addEventListener("click", () => this._run("undo_hide"));
     this._root.getElementById("manage").addEventListener("click", () => this._showHidden(0));
     this._root.getElementById("close").addEventListener("click", () => this._dialog.close());
+    this.localize();
+  }
+
+  _t(text, values) {
+    return localize(this._getHass?.(), text, values);
+  }
+
+  /** Put the controls in the current language. */
+  localize() {
+    const labels = {
+      previous: "Previous slide", next: "Next slide", hide: "Hide photo",
+      undo: "Undo hide", manage: "Hidden photos", close: "Close",
+    };
+    for (const [id, text] of Object.entries(labels)) {
+      const button = this._root.getElementById(id);
+      button.title = this._t(text);
+      button.setAttribute("aria-label", button.title);
+    }
+    const [navigation, visibility] = this._root.querySelectorAll(".control-group");
+    navigation.setAttribute("aria-label", this._t("Slideshow navigation"));
+    visibility.setAttribute("aria-label", this._t("Photo visibility"));
+    this.update(this._state);
   }
 
   get active() {
@@ -304,17 +393,17 @@ class PhotoControls {
     this._root.getElementById("next").disabled = unavailable || !state.canNext;
     const pause = this._root.getElementById("pause");
     pause.disabled = unavailable || typeof state.paused !== "boolean";
-    pause.title = state.paused ? "Resume slideshow" : "Pause slideshow";
+    pause.title = this._t(state.paused ? "Resume slideshow" : "Pause slideshow");
     pause.setAttribute("aria-label", pause.title);
     pause.querySelector("ha-icon").setAttribute("icon", state.paused ? "mdi:play" : "mdi:pause");
     this._root.getElementById("hide").disabled = this._busy || !state.entryId || !this._state.photoIds.some(Boolean);
     this._root.getElementById("undo").disabled = this._busy || !state.entryId || !state.canUndo;
     this._root.getElementById("manage").disabled = this._busy || !state.entryId;
-    this._root.getElementById("manage").title = `Hidden photos (${state.hiddenCount || 0})`;
+    this._root.getElementById("manage").title = this._t("Hidden photos ({count})", { count: state.hiddenCount || 0 });
   }
 
   async _call(service, data = {}, entryId = this._state.entryId) {
-    if (!entryId) throw new Error("This slideshow does not support these controls");
+    if (!entryId) throw new Error(this._t("This slideshow does not support these controls"));
     const result = await this._getHass().callWS({
       type: "call_service",
       domain: "album_slideshow",
@@ -348,7 +437,7 @@ class PhotoControls {
         candidate.entity_id.startsWith("switch.") &&
         !candidate.disabled_by,
       );
-      if (!entity) throw new Error("The pause switch is unavailable for this slideshow");
+      if (!entity) throw new Error(this._t("The pause switch is unavailable for this slideshow"));
       await hass.callWS({
         type: "call_service",
         domain: "switch",
@@ -383,7 +472,7 @@ class PhotoControls {
       this._dialog.close();
       return true;
     } catch (error) {
-      this._error(error.message || "Photo action failed");
+      this._error(error.message || this._t("Photo action failed"));
       return false;
     } finally {
       this._busy = false;
@@ -424,25 +513,27 @@ class PhotoControls {
       this._run("hide_photo", { photo_ids: [...photoIds] }, entryId);
       return;
     }
-    const content = this._open("Hide photo");
+    const content = this._open(this._t("Hide photo"));
     content.className = "choices";
-    const labels = orientation === "vertical" ? ["Hide top photo", "Hide bottom photo"] : ["Hide left photo", "Hide right photo"];
+    const labels = orientation === "vertical"
+      ? [this._t("Hide top photo"), this._t("Hide bottom photo")]
+      : [this._t("Hide left photo"), this._t("Hide right photo")];
     photoIds.forEach((photoId, index) => {
       const button = this._button(labels[index], "mdi:eye-off", () => this._run("hide_photo", { photo_ids: [photoId] }, entryId));
       button.disabled = !photoId;
       content.appendChild(button);
     });
-    const both = this._button("Hide both photos", "mdi:eye-off", () => this._run("hide_photo", { photo_ids: [...photoIds] }, entryId));
+    const both = this._button(this._t("Hide both photos"), "mdi:eye-off", () => this._run("hide_photo", { photo_ids: [...photoIds] }, entryId));
     both.disabled = photoIds.length !== 2 || photoIds.some((photoId) => !photoId);
     content.appendChild(both);
   }
 
   async _showHidden(offset) {
     const entryId = this._state.entryId;
-    const content = this._open("Hidden photos");
+    const content = this._open(this._t("Hidden photos"));
     const generation = this._viewGeneration;
     content.className = "";
-    content.textContent = "Loading...";
+    content.textContent = this._t("Loading...");
     try {
       const page = await this._call("list_hidden_photos", { offset, limit: 25 }, entryId);
       if (generation !== this._viewGeneration || this._state.entryId !== entryId || !this._dialog.open) return;
@@ -451,7 +542,7 @@ class PhotoControls {
         return;
       }
       content.replaceChildren();
-      if (!page.photos.length) content.textContent = "No hidden photos";
+      if (!page.photos.length) content.textContent = this._t("No hidden photos");
       for (const photo of page.photos) {
         const row = document.createElement("div");
         row.className = "row";
@@ -460,39 +551,44 @@ class PhotoControls {
         name.textContent = photo.name;
         if (!photo.in_album) {
           const status = document.createElement("small");
-          status.textContent = "Not in the current album";
+          status.textContent = this._t("Not in the current album");
           name.appendChild(status);
         }
-        row.append(name, this._button(`Restore ${photo.name}`, "mdi:restore", async () => {
+        row.append(name, this._button(this._t("Restore {name}", { name: photo.name }), "mdi:restore", async () => {
           if (await this._run("restore_photos", { photo_ids: [photo.photo_id] }, entryId)) await this._showHidden(offset);
         }, true));
         content.appendChild(row);
       }
       if (!page.total) return;
       const footer = document.createElement("footer");
-      footer.appendChild(this._button("Restore all", "mdi:restore", () => {
-        const confirm = this._open("Restore all hidden photos?");
+      footer.appendChild(this._button(this._t("Restore all"), "mdi:restore", () => {
+        const confirm = this._open(this._t("Restore all hidden photos?"));
         confirm.className = "choices";
         confirm.append(
-          this._button("Restore all", "mdi:restore", async () => {
+          this._button(this._t("Restore all"), "mdi:restore", async () => {
             if (await this._run("restore_all_photos", {}, entryId)) await this._showHidden(0);
           }),
-          this._button("Cancel", "mdi:close", () => this._showHidden(offset)),
+          this._button(this._t("Cancel"), "mdi:close", () => this._showHidden(offset)),
         );
       }));
       const pagination = document.createElement("div");
       pagination.className = "pagination";
-      const previous = this._button("Previous page", "mdi:chevron-left", () => this._showHidden(Math.max(0, offset - 25)), true);
-      const next = this._button("Next page", "mdi:chevron-right", () => this._showHidden(offset + 25), true);
+      const previous = this._button(this._t("Previous page"), "mdi:chevron-left", () => this._showHidden(Math.max(0, offset - 25)), true);
+      const next = this._button(this._t("Next page"), "mdi:chevron-right", () => this._showHidden(offset + 25), true);
       previous.disabled = offset === 0;
       next.disabled = offset + page.photos.length >= page.total;
-      pagination.append(previous, document.createTextNode(`${offset + 1}-${offset + page.photos.length} of ${page.total}`), next);
+      const range = document.createElement("span");
+      range.setAttribute("dir", "auto");
+      range.textContent = this._t("{from}-{to} of {total}", {
+        from: offset + 1, to: offset + page.photos.length, total: page.total,
+      });
+      pagination.append(previous, range, next);
       footer.appendChild(pagination);
       content.appendChild(footer);
     } catch (error) {
       if (generation !== this._viewGeneration || this._state.entryId !== entryId) return;
       content.textContent = "";
-      this._error(error.message || "Could not load hidden photos");
+      this._error(error.message || this._t("Could not load hidden photos"));
     }
   }
 }
@@ -867,6 +963,7 @@ function createAlbumSlideshowCardClass(Base) {
   set hass(hass) {
     const previous = this._hass;
     this._hass = hass;
+    followLanguage(this, hass, () => this._applyLanguage());
     if (!this._rendered) return;
     this._maybeSwap();
     this._syncViewerHeartbeat();
@@ -876,6 +973,20 @@ function createAlbumSlideshowCardClass(Base) {
           previous?.states?.["sun.sun"]?.state !== hass.states?.["sun.sun"]?.state)))) {
       this._renderCaptions(this._captionData, false);
     }
+  }
+
+  /** Redraw the card's text once its language has loaded or changed. */
+  _applyLanguage() {
+    if (!this._rendered) return;
+    const root = this.shadowRoot;
+    const placeholder = root.getElementById("placeholder");
+    if (placeholder) placeholder.textContent = localize(this._hass, ...this._placeholder);
+    if (this._config.photo_controls === "on_demand") {
+      root.querySelector("ha-card").setAttribute("aria-label", localize(this._hass, "Slideshow photo controls"));
+    }
+    this._photoControls.localize();
+    this._updateSoundButton();
+    if (this._captionData) this._renderCaptions(this._captionData, false);
   }
 
   /** Check in while this card is on a visible page and Pause when not viewed is on. */
@@ -966,6 +1077,7 @@ function createAlbumSlideshowCardClass(Base) {
     const stageBg = c.background
       ? c.background
       : "var(--ha-card-background, var(--card-background-color, transparent))";
+    this._placeholder = ["Waiting for first frame..."];
     const toolbarEdge = c.caption?.position.startsWith("top") ? "bottom" : "top";
     const [soundY, soundX] = soundButtonCorner(
       c.captions.map((cap) => cap.position),
@@ -1078,6 +1190,8 @@ function createAlbumSlideshowCardClass(Base) {
           inset: 0;
           z-index: 5;
           pointer-events: none;
+          /* Positions are left and right in every language; text sets its own direction. */
+          direction: ltr;
         }
         /* Live captions (clock, date, weather) sit in one layer that never
            fades; photo captions cross-fade between layers. Each layer holds
@@ -1115,10 +1229,16 @@ function createAlbumSlideshowCardClass(Base) {
           max-width: 100%; max-height: 100%; min-width: 0; overflow: hidden;
         }
         .cap-line { font-weight: inherit; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+        .cap-line, .cap-part { unicode-bidi: plaintext; }
         .cap-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.5em; }
         .cap-align-center .cap-row { justify-content: center; }
         .cap-align-right .cap-row { justify-content: flex-end; }
-        .cap-inline > .cap-part + .cap-part::before { content: "\\00b7"; margin-right: 0.5em; }
+        .cap-rtl .cap-row { direction: rtl; }
+        .cap-rtl.cap-align-left .cap-row { justify-content: flex-end; }
+        .cap-rtl.cap-align-right .cap-row { justify-content: flex-start; }
+        /* On the row, so a part's own text direction can't move the dot. */
+        .cap-inline > .cap-part + .cap-part { display: flex; }
+        .cap-inline > .cap-part + .cap-part::before { content: "\\00b7"; margin-inline-end: 0.5em; }
         .cap-clock {
           font-size: 3em; font-weight: 300; line-height: 1;
           letter-spacing: -0.01em; font-variant-numeric: proportional-nums;
@@ -1168,7 +1288,7 @@ function createAlbumSlideshowCardClass(Base) {
           <img class="layer" id="b" alt="" />
           <video class="video" id="video" muted playsinline loop preload="auto" disablepictureinpicture aria-hidden="true"></video>
           <div class="captions" id="captions" aria-hidden="true"></div>
-          <div class="placeholder" id="placeholder">Waiting for first frame...</div>
+          <div class="placeholder" id="placeholder">${localize(this._hass, ...this._placeholder)}</div>
         </div>
         <div id="photo-controls" ${c.photo_controls === "always" ? "" : "hidden"}></div>
         <button class="sound" id="sound" type="button" hidden aria-label="Unmute video"><ha-icon icon="mdi:volume-off"></ha-icon></button>
@@ -1201,7 +1321,7 @@ function createAlbumSlideshowCardClass(Base) {
     if (this._config.photo_controls === "on_demand") {
       card.tabIndex = 0;
       card.setAttribute("role", "group");
-      card.setAttribute("aria-label", "Slideshow photo controls");
+      card.setAttribute("aria-label", localize(this._hass, "Slideshow photo controls"));
       if (this.isConnected) {
         this._controlsReveal = new PhotoControlsReveal(card, container, this._photoControls, () => this._maybeSwap());
       }
@@ -1308,7 +1428,7 @@ function createAlbumSlideshowCardClass(Base) {
     if (!hass) return;
     const state = hass.states[this._config.entity];
     if (!state) {
-      this._setPlaceholder(`Entity not found: ${this._config.entity}`);
+      this._setPlaceholder("Entity not found: {entity}", { entity: this._config.entity });
       return;
     }
     const attrs = state.attributes || {};
@@ -1568,7 +1688,7 @@ function createAlbumSlideshowCardClass(Base) {
     const active = this._config.video_audio !== "off" && Boolean(video?.getAttribute("src"));
     button.hidden = !active;
     if (!active) return;
-    button.setAttribute("aria-label", video.muted ? "Unmute video" : "Mute video");
+    button.setAttribute("aria-label", localize(this._hass, video.muted ? "Unmute video" : "Mute video"));
     button.querySelector("ha-icon")?.setAttribute("icon", video.muted ? "mdi:volume-off" : "mdi:volume-high");
   }
 
@@ -2018,7 +2138,9 @@ function createAlbumSlideshowCardClass(Base) {
       ? `${new Intl.NumberFormat(this._locale(), { maximumFractionDigits: 1 }).format(bitrate)} Mbps`
       : "";
     if (!version && !rate) return "";
-    return [version || "Video", rate].filter(Boolean).join(" · ");
+    // Isolated, so "3.1 Mbps" isn't reordered inside right-to-left text.
+    const isolated = rate && RTL_LANGUAGES.has(cardLanguage(this._hass)) ? `\u2066${rate}\u2069` : rate;
+    return [localize(this._hass, version || "Video"), isolated].filter(Boolean).join(" · ");
   }
 
   /** ``compact`` gives the temperature as a whole number of degrees, ``71°``. */
@@ -2143,7 +2265,8 @@ function createAlbumSlideshowCardClass(Base) {
   _syncCaptionBox(stack, plan, visible) {
     const { cap, h } = plan;
     const box = this._captionChild(stack, plan.index, () => document.createElement("div"));
-    box.className = `cap-box cap-style-${cap.style || "stacked"} cap-align-${h}${cap.shadow ? " cap-shadow" : ""}`;
+    box.className = `cap-box cap-style-${cap.style || "stacked"} cap-align-${h}${cap.shadow ? " cap-shadow" : ""}` +
+      (RTL_LANGUAGES.has(cardLanguage(this._hass)) ? " cap-rtl" : "");
     box.style.color = cap.color;
     box.style.fontSize = cap.font_size;
     box._captionFontSize = cap.font_size;
@@ -2234,11 +2357,7 @@ function createAlbumSlideshowCardClass(Base) {
   }
 
   _locale() {
-    return (
-      (this._hass && this._hass.locale && this._hass.locale.language) ||
-      (typeof navigator !== "undefined" && navigator.language) ||
-      "en"
-    );
+    return cardLocale(this._hass);
   }
 
   _formatCurrentTime(now, cap, hideDayPeriod = false) {
@@ -2342,10 +2461,14 @@ function createAlbumSlideshowCardClass(Base) {
           .map((value) => [value.type, Number(value.value)]));
       } catch (_) {}
     }
+    let month = "";
+    try {
+      month = longMonthName(d, locale, fmt.includes("D"), timeZone);
+    } catch (_) {}
     const map = {
       YYYY: calendar.year,
       YY: pad(calendar.year % 100),
-      MMMM: part({ month: "long" }),
+      MMMM: month,
       MMM: part({ month: "short" }),
       MM: pad(calendar.month),
       M: calendar.month,
@@ -2364,7 +2487,8 @@ function createAlbumSlideshowCardClass(Base) {
     );
   }
 
-  _setPlaceholder(text) {
+  _setPlaceholder(text, values) {
+    this._placeholder = [text, values];
     const root = this.shadowRoot;
     let placeholder = root.getElementById("placeholder");
     if (!placeholder) {
@@ -2373,7 +2497,7 @@ function createAlbumSlideshowCardClass(Base) {
       placeholder.className = "placeholder";
       root.getElementById("stage").appendChild(placeholder);
     }
-    placeholder.textContent = text;
+    placeholder.textContent = localize(this._hass, text, values);
   }
 
   _fireMoreInfo() {
@@ -2492,7 +2616,7 @@ const CAPTION_TIME_FORMAT_OPTIONS = [
 const CAPTION_WEIGHT_OPTIONS = [
   { value: "light", label: "Light" },
   { value: "normal", label: "Normal" },
-  { value: "medium", label: "Medium" },
+  { value: "medium", label: "Medium", key: "Medium (weight)" },
   { value: "semibold", label: "Semi-bold" },
   { value: "bold", label: "Bold" },
 ];
@@ -2509,20 +2633,26 @@ const WEATHER_ICON_OPTIONS = [
   { value: "home_assistant", label: "Home Assistant" },
 ];
 
+// The editor adds an example in the user's language to each of these.
 const CAPTION_DATE_FORMAT_OPTIONS = [
-  { value: "medium", label: "Medium (Aug 16, 2014)" },
-  { value: "full", label: "Full (August 16, 2014)" },
-  { value: "month_year", label: "Month & year (August 2014)" },
-  { value: "year", label: "Year (2014)" },
-  { value: "numeric", label: "Numeric (8/16/2014)" },
-  { value: "weekday", label: "Weekday (Saturday, August 16, 2014)" },
-  { value: "weekday_short", label: "Short weekday (Sat, Aug 16)" },
-  { value: "relative", label: "Relative (3 years ago)" },
-  {
-    value: "D MMMM YYYY - REL",
-    label: "Date + relative (16 August 2014 - 3 years ago)",
-  },
+  { value: "medium", label: "Medium", key: "Medium (date)" },
+  { value: "full", label: "Full" },
+  { value: "month_year", label: "Month & year" },
+  { value: "year", label: "Year" },
+  { value: "numeric", label: "Numeric" },
+  { value: "weekday", label: "Weekday" },
+  { value: "weekday_short", label: "Short weekday" },
+  { value: "relative", label: "Relative" },
+  { value: "D MMMM YYYY - REL", label: "Date + relative" },
 ];
+
+function dateFormatExample(format, locale) {
+  const date = new Date(2014, 7, 16, 12);
+  const preset = DATE_FORMAT_PRESETS[format];
+  if (preset) return new Intl.DateTimeFormat(locale, preset).format(date);
+  const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-3, "year");
+  return format === "relative" ? relative : `16 ${longMonthName(date, locale, true)} 2014 - ${relative}`;
+}
 
 const DEFAULTS = {
   photo_controls: "off",
@@ -2641,6 +2771,9 @@ function createAlbumSlideshowCardEditorClass(Base) {
   set hass(hass) {
     const prev = this._hass;
     this._hass = hass;
+    followLanguage(this, hass, () => {
+      if (this._rendered && this._strings !== translations.get(this._language)) this._render();
+    });
     if (!this._rendered) {
       this._render();
       return;
@@ -2660,6 +2793,26 @@ function createAlbumSlideshowCardEditorClass(Base) {
     ) {
       this._update();
     }
+  }
+
+  _t(text, values) {
+    return localize(this._hass, text, values);
+  }
+
+  _optionLabel(option) {
+    const translated = option.key && this._t(option.key);
+    return translated && translated !== option.key ? translated : this._t(option.label);
+  }
+
+  _options(options) {
+    return options.map((option) => ({ value: option.value, label: this._optionLabel(option) }));
+  }
+
+  _dateFormatOptions() {
+    return CAPTION_DATE_FORMAT_OPTIONS.map((option) => ({
+      value: option.value,
+      label: `${this._optionLabel(option)} (${dateFormatExample(option.value, cardLocale(this._hass))})`,
+    }));
   }
 
   _countSlideshowCameras() {
@@ -2739,7 +2892,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
   _liveSelectOptions(entityId) {
     const st = this._hass && this._hass.states[entityId];
     const options = (st && st.attributes && st.attributes.options) || [];
-    return options.map((o) => ({ value: o, label: humanizeOption(o) }));
+    return options.map((o) => ({ value: o, label: this._t(humanizeOption(o)) }));
   }
 
   _liveNumberConfig(entityId, fallback) {
@@ -2869,14 +3022,14 @@ function createAlbumSlideshowCardEditorClass(Base) {
       },
       {
         type: "expandable",
-        title: "Appearance",
+        title: this._t("Appearance"),
         icon: "mdi:palette",
         expanded: true,
         schema: [
           {
             name: "transition",
             selector: {
-              select: { mode: "dropdown", options: TRANSITION_OPTIONS },
+              select: { mode: "dropdown", options: this._options(TRANSITION_OPTIONS) },
             },
           },
           {
@@ -2898,7 +3051,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
               {
                 name: "easing",
                 selector: {
-                  select: { mode: "dropdown", options: EASING_OPTIONS },
+                  select: { mode: "dropdown", options: this._options(EASING_OPTIONS) },
                 },
               },
             ],
@@ -2906,28 +3059,28 @@ function createAlbumSlideshowCardEditorClass(Base) {
           { name: "aspect_ratio", selector: { text: {} } },
           {
             name: "fit",
-            selector: { select: { mode: "dropdown", options: FIT_OPTIONS } },
+            selector: { select: { mode: "dropdown", options: this._options(FIT_OPTIONS) } },
           },
           { name: "background", selector: { text: {} } },
           { name: "videos", selector: { boolean: {} } },
           {
             name: "video_audio",
-            selector: { select: { mode: "dropdown", options: VIDEO_AUDIO_OPTIONS } },
+            selector: { select: { mode: "dropdown", options: this._options(VIDEO_AUDIO_OPTIONS) } },
           },
         ],
       },
       {
         type: "expandable",
-        title: "Interaction",
+        title: this._t("Interaction"),
         icon: "mdi:gesture-tap",
         schema: [
           {
             name: "photo_controls",
-            selector: { select: { mode: "dropdown", options: PHOTO_CONTROL_OPTIONS } },
+            selector: { select: { mode: "dropdown", options: this._options(PHOTO_CONTROL_OPTIONS) } },
           },
           {
             name: "tap_action",
-            selector: { select: { mode: "dropdown", options: TAP_OPTIONS } },
+            selector: { select: { mode: "dropdown", options: this._options(TAP_OPTIONS) } },
           },
           {
             name: "tap_pause_seconds",
@@ -2948,7 +3101,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
     if (this._hasLiveControls()) {
       schema.push({
         type: "expandable",
-        title: "Slideshow settings",
+        title: this._t("Slideshow settings"),
         icon: "mdi:tune",
         schema: this._liveSchema(),
       });
@@ -3022,14 +3175,14 @@ function createAlbumSlideshowCardEditorClass(Base) {
     const data = this._captionData(caption);
     const schema = [
       { name: "caption_enabled", selector: { boolean: {} } },
-      { name: "caption_position", selector: { select: { mode: "dropdown", options: CAPTION_POSITION_OPTIONS } } },
-      { name: "caption_style", selector: { select: { mode: "dropdown", options: CAPTION_STYLE_OPTIONS } } },
+      { name: "caption_position", selector: { select: { mode: "dropdown", options: this._options(CAPTION_POSITION_OPTIONS) } } },
+      { name: "caption_style", selector: { select: { mode: "dropdown", options: this._options(CAPTION_STYLE_OPTIONS) } } },
     ];
     const dateFormat = (name) => ({ name, selector: { select: {
-      mode: "dropdown", custom_value: true, options: CAPTION_DATE_FORMAT_OPTIONS,
+      mode: "dropdown", custom_value: true, options: this._dateFormatOptions(),
     } } });
     const timeFields = [
-      { name: "caption_time_format", selector: { select: { mode: "dropdown", options: CAPTION_TIME_FORMAT_OPTIONS } } },
+      { name: "caption_time_format", selector: { select: { mode: "dropdown", options: this._options(CAPTION_TIME_FORMAT_OPTIONS) } } },
       { name: "caption_time_seconds", selector: { boolean: {} } },
     ];
     if (CLOCK_STYLES.has(data.caption_style)) {
@@ -3039,8 +3192,8 @@ function createAlbumSlideshowCardEditorClass(Base) {
         schema.push({ name: "caption_weather_icons", selector: { select: { mode: "dropdown", options: WEATHER_ICON_OPTIONS } } });
       }
       schema.push(
-        { name: "caption_size", selector: { select: { mode: "dropdown", options: CAPTION_SIZE_OPTIONS } } },
-        { name: "caption_font_weight", selector: { select: { mode: "dropdown", options: CAPTION_WEIGHT_OPTIONS } } },
+        { name: "caption_size", selector: { select: { mode: "dropdown", options: this._options(CAPTION_SIZE_OPTIONS) } } },
+        { name: "caption_font_weight", selector: { select: { mode: "dropdown", options: this._options(CAPTION_WEIGHT_OPTIONS) } } },
         dateFormat("caption_current_date_format"),
         ...timeFields,
         { name: "caption_color", selector: { text: {} } },
@@ -3048,13 +3201,13 @@ function createAlbumSlideshowCardEditorClass(Base) {
       );
       return schema;
     }
-    schema.push({ name: "caption_show", selector: { select: { multiple: true, reorder: true, mode: "dropdown", options: CAPTION_SHOW_OPTIONS } } });
+    schema.push({ name: "caption_show", selector: { select: { multiple: true, reorder: true, mode: "dropdown", options: this._options(CAPTION_SHOW_OPTIONS) } } });
     if (data.caption_show.includes("weather")) {
       schema.push({ name: "caption_weather_entity", required: true,
         selector: { entity: { filter: [{ domain: ["weather", "sensor"] }] } } });
       if (data.caption_weather_entity.startsWith("weather.")) {
         schema.push({ name: "caption_weather_display", selector: { select: {
-          mode: "dropdown", options: WEATHER_DISPLAY_OPTIONS,
+          mode: "dropdown", options: this._options(WEATHER_DISPLAY_OPTIONS),
         } } });
         if (data.caption_weather_display === "icon_temperature") {
           schema.push({ name: "caption_weather_icons", selector: { select: {
@@ -3074,7 +3227,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
         { name: "caption_color", selector: { text: {} } },
         { name: "caption_font_size", selector: { text: {} } },
       ] },
-      { name: "caption_font_weight", selector: { select: { mode: "dropdown", options: CAPTION_WEIGHT_OPTIONS } } },
+      { name: "caption_font_weight", selector: { select: { mode: "dropdown", options: this._options(CAPTION_WEIGHT_OPTIONS) } } },
       { name: "caption_shadow", selector: { boolean: {} } },
     );
     return schema;
@@ -3206,10 +3359,10 @@ function createAlbumSlideshowCardEditorClass(Base) {
     const label = document.createElement("span");
     label.className = "caption-content-label";
     label.id = `caption-content-label-${index}`;
-    label.textContent = "Content";
+    label.textContent = this._t("Content");
     const picker = document.createElement("ha-generic-picker");
-    picker.label = "Content";
-    picker.searchLabel = "Search content";
+    picker.label = this._t("Content");
+    picker.searchLabel = this._t("Search content");
     picker.allowCustomValue = false;
     picker.value = "";
     picker.setAttribute("no-sort", "");
@@ -3226,7 +3379,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
     const chips = document.createElement("ha-chip-set");
     const add = document.createElement("ha-assist-chip");
     add.className = "caption-content-add";
-    add.label = "Add";
+    add.label = this._t("Add");
     const icon = document.createElement("ha-icon");
     icon.slot = "icon";
     icon.setAttribute("icon", "mdi:plus");
@@ -3328,8 +3481,8 @@ function createAlbumSlideshowCardEditorClass(Base) {
         const tools = document.createElement("div");
         tools.className = "caption-tools";
         tools.append(
-          this._captionButton("mdi:content-copy", `Duplicate caption ${index + 1}`, () => this._addCaption(index)),
-          this._captionButton("mdi:delete-outline", `Remove caption ${index + 1}`, () => this._removeCaption(index)),
+          this._captionButton("mdi:content-copy", this._t("Duplicate caption {number}", { number: index + 1 }), () => this._addCaption(index)),
+          this._captionButton("mdi:delete-outline", this._t("Remove caption {number}", { number: index + 1 }), () => this._removeCaption(index)),
         );
         item.append(details, tools);
         list.append(item);
@@ -3338,17 +3491,22 @@ function createAlbumSlideshowCardEditorClass(Base) {
     captions.forEach((caption, index) => {
       const item = list.children[index];
       const data = this._captionData(caption);
-      const position = CAPTION_POSITION_OPTIONS.find((option) => option.value === data.caption_position)?.label || data.caption_position;
+      const optionLabel = (options, value) => {
+        const option = options.find((candidate) => candidate.value === value);
+        return option && this._optionLabel(option);
+      };
+      const position = optionLabel(CAPTION_POSITION_OPTIONS, data.caption_position) || data.caption_position;
       const fields = CLOCK_STYLES.has(data.caption_style)
-        ? CAPTION_STYLE_OPTIONS.find((option) => option.value === data.caption_style).label
-        : data.caption_show.map((field) => CAPTION_SHOW_OPTIONS.find((option) => option.value === field)?.label)
-          .filter(Boolean).join(", ") || "Empty caption";
-      const title = `${position}${data.caption_enabled ? "" : " (off)"}`;
+        ? optionLabel(CAPTION_STYLE_OPTIONS, data.caption_style)
+        : data.caption_show.map((field) => optionLabel(CAPTION_SHOW_OPTIONS, field))
+          .filter(Boolean).join(", ") || this._t("Empty caption");
+      const title = data.caption_enabled ? position : this._t("{position} (off)", { position });
       item.querySelector(".caption-title").textContent = title;
       item.querySelector(".caption-title").title = title;
       item.querySelector(".caption-meta").textContent = fields;
       item.querySelector(".caption-meta").title = fields;
-      item.querySelector("summary").setAttribute("aria-label", `Caption ${index + 1}: ${title}. ${fields}`);
+      item.querySelector("summary").setAttribute("aria-label",
+        this._t("Caption {number}: {title}. {fields}", { number: index + 1, title, fields }));
       item.classList.toggle("caption-disabled", !data.caption_enabled);
       const schema = this._captionSchema(caption);
       const contentIndex = schema.findIndex((field) => field.name === "caption_show");
@@ -3435,7 +3593,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
       caption_shadow: "Text shadow",
       ...LIVE_LABELS,
     };
-    return labels[s.name] || s.name;
+    return labels[s.name] ? this._t(labels[s.name]) : s.name;
   };
 
   _computeHelper = (s) => {
@@ -3464,11 +3622,12 @@ function createAlbumSlideshowCardEditorClass(Base) {
       live_missing_date_mode:
         "What a date filter does with photos that have no capture date: use the upload date, keep them, or drop them.",
     };
-    return helpers[s.name] || "";
+    return helpers[s.name] ? this._t(helpers[s.name]) : "";
   };
 
   _render() {
     if (!this.shadowRoot || !this._hass) return;
+    this._strings = translations.get(cardLanguage(this._hass));
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; }
@@ -3507,11 +3666,12 @@ function createAlbumSlideshowCardEditorClass(Base) {
         .caption-list { display: flex; flex-direction: column; gap: 12px; }
         .caption-item { display: grid; min-width: 0; border: 1px solid var(--divider-color, #e0e0e0); border-radius: 8px; background: var(--card-background-color, #fff); }
         .caption-item details { grid-area: 1 / 1; min-width: 0; }
-        .caption-item summary { display: flex; align-items: center; gap: 8px; box-sizing: border-box; padding: 12px 100px 12px 12px; min-height: 70px; border-radius: 7px; list-style: none; cursor: pointer; background: var(--secondary-background-color, #f5f5f5); }
+        .caption-item summary { display: flex; align-items: center; gap: 8px; box-sizing: border-box; padding-block: 12px; padding-inline: 12px 100px; min-height: 70px; border-radius: 7px; list-style: none; cursor: pointer; background: var(--secondary-background-color, #f5f5f5); }
         .caption-item summary::-webkit-details-marker { display: none; }
         .caption-item summary:focus-visible { outline: 2px solid var(--primary-color); outline-offset: -2px; }
         .caption-item details[open] > summary { border-radius: 7px 7px 0 0; border-bottom: 1px solid var(--divider-color, #e0e0e0); }
         .caption-chevron { flex: 0 0 18px; --mdc-icon-size: 18px; color: var(--secondary-text-color); }
+        .rtl .caption-chevron { transform: scaleX(-1); }
         .caption-item details[open] .caption-chevron { transform: rotate(90deg); }
         .caption-summary { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 3px; }
         .caption-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 14px; font-weight: 500; line-height: 1.35; }
@@ -3538,12 +3698,12 @@ function createAlbumSlideshowCardEditorClass(Base) {
         .caption-add { width: 100%; min-height: 40px; gap: 8px; margin-top: 12px; border: 1px dashed var(--divider-color, #e0e0e0); border-radius: 6px; color: var(--primary-color); }
         .caption-tool ha-icon { --mdc-icon-size: 20px; }
       </style>
-      <div class="card-config">
+      <div class="card-config${RTL_LANGUAGES.has(cardLanguage(this._hass)) ? " rtl" : ""}">
         <div class="info-slot"></div>
         <ha-form></ha-form>
         <ha-expansion-panel class="caption-editors" outlined>
           <ha-icon slot="leading-icon" icon="mdi:format-text"></ha-icon>
-          <div slot="header" role="heading" aria-level="3">Captions</div>
+          <div slot="header" role="heading" aria-level="3">${this._t("Captions")}</div>
           <div class="caption-content"><div class="caption-list"></div></div>
         </ha-expansion-panel>
         <div class="actions" hidden></div>
@@ -3554,9 +3714,9 @@ function createAlbumSlideshowCardEditorClass(Base) {
     form.computeLabel = this._computeLabel;
     form.computeHelper = this._computeHelper;
     form.addEventListener("value-changed", (ev) => this._valueChanged(ev));
-    const addCaption = this._captionButton("mdi:plus", "Add caption", () => this._addCaption());
+    const addCaption = this._captionButton("mdi:plus", this._t("Add caption"), () => this._addCaption());
     addCaption.classList.add("caption-add");
-    addCaption.append(document.createTextNode("Add caption"));
+    addCaption.append(document.createTextNode(this._t("Add caption")));
     this.shadowRoot.querySelector(".caption-content").append(addCaption);
     this._photoControls = new PhotoControls(
       this.shadowRoot.querySelector(".photo-controls"), () => this._hass,
@@ -3583,8 +3743,8 @@ function createAlbumSlideshowCardEditorClass(Base) {
     if (count === 0) {
       slot.innerHTML = `
         <div class="info-box">
-          <strong>No Album Slideshow cameras found.</strong>
-          Add an Album Slideshow integration first; this card needs one of its camera entities.
+          <strong>${this._t("No Album Slideshow cameras found.")}</strong>
+          ${this._t("Add an Album Slideshow integration first; this card needs one of its camera entities.")}
         </div>
       `;
     } else {
@@ -3623,11 +3783,11 @@ function createAlbumSlideshowCardEditorClass(Base) {
     const s = this._siblings;
     wrap.hidden = false;
     wrap.innerHTML = `
-      <div class="actions-title">Actions</div>
+      <div class="actions-title">${this._t("Actions")}</div>
       <div class="actions-row">
-        ${s.previous_button && !hasToolbarNavigation ? `<button class="act" data-act="previous">Previous slide</button>` : ""}
-        ${s.next_button && !hasToolbarNavigation ? `<button class="act" data-act="next">Next slide</button>` : ""}
-        ${s.refresh_button ? `<button class="act" data-act="refresh">Refresh album</button>` : ""}
+        ${s.previous_button && !hasToolbarNavigation ? `<button class="act" data-act="previous">${this._t("Previous slide")}</button>` : ""}
+        ${s.next_button && !hasToolbarNavigation ? `<button class="act" data-act="next">${this._t("Next slide")}</button>` : ""}
+        ${s.refresh_button ? `<button class="act" data-act="refresh">${this._t("Refresh album")}</button>` : ""}
       </div>
     `;
     const actionEntities = {
