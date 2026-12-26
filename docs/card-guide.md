@@ -302,7 +302,8 @@ captions:
 
 ### Languages
 
-The card and its editor follow the language set in your Home Assistant profile.
+The card, its editor and the integration's setup screens follow the language set
+in your Home Assistant profile.
 They're available in English, Danish, Dutch, French, German, Hebrew, Italian,
 Polish, Spanish and Swedish. Other languages show the card's own text in
 English; dates and weather are still in your language. In Hebrew, caption text

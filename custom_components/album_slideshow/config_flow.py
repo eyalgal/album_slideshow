@@ -14,8 +14,8 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
 # Sentinel values for the "Select all" options in the multi-selects.
-_ALL_PEOPLE = "__all_people__"
-_ALL_ALBUMS = "__all_albums__"
+_ALL_PEOPLE = "all_people"
+_ALL_ALBUMS = "all_albums"
 
 from .google_albums import album_url_data, album_urls_from_data, parse_album_urls
 from .const import (
@@ -162,6 +162,17 @@ _ALBUM_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 
+def _choice(translation_key: str, options: list[str]) -> Any:
+    """A dropdown whose labels come from ``selector`` in the translations."""
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=options,
+            mode=selector.SelectSelectorMode.DROPDOWN,
+            translation_key=translation_key,
+        )
+    )
+
+
 def _album_urls_selector() -> Any:
     """One text field per shared-album link, with an Add button for more."""
     return selector.TextSelector(selector.TextSelectorConfig(multiple=True))
@@ -302,6 +313,7 @@ def _immich_select_schema(
                     multiple=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     custom_value=False,
+                    translation_key="albums",
                 )
             )
         )
@@ -319,6 +331,7 @@ def _immich_select_schema(
                     multiple=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     custom_value=False,
+                    translation_key="people",
                 )
             )
         )
@@ -341,7 +354,7 @@ def _immich_select_schema(
             CONF_IMMICH_IMAGE_SIZE,
             default=_default(CONF_IMMICH_IMAGE_SIZE, DEFAULT_IMMICH_IMAGE_SIZE),
         )
-    ] = vol.In(IMMICH_IMAGE_SIZE_OPTIONS)
+    ] = _choice("immich_image_size", IMMICH_IMAGE_SIZE_OPTIONS)
     fields[
         vol.Optional(
             CONF_IMMICH_INCLUDE_VIDEOS,
@@ -525,18 +538,21 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema(
             {
-                vol.Required(CONF_PROVIDER, default=PROVIDER_GOOGLE_SHARED): vol.In({
-                    PROVIDER_GOOGLE_SHARED: "Google Photos",
-                    PROVIDER_LOCAL_FOLDER: "Local Folder",
-                    PROVIDER_IMMICH: "Immich (direct API, full metadata)",
-                    PROVIDER_PHOTOPRISM: "PhotoPrism (direct API, full metadata)",
-                    PROVIDER_ICLOUD: "iCloud Shared Album",
-                    PROVIDER_SYNOLOGY: "Synology Photos (direct API, full metadata)",
-                    PROVIDER_NEXTCLOUD: "Nextcloud (WebDAV folder or public album link)",
-                    PROVIDER_ENTE: "Ente Photos (public album link)",
-                    PROVIDER_UGREEN: "UGREEN NAS (UGOS Photos, experimental)",
-                    PROVIDER_MEDIA_SOURCE: "Media Source (any source, no metadata)",
-                })
+                vol.Required(CONF_PROVIDER, default=PROVIDER_GOOGLE_SHARED): _choice(
+                    "provider",
+                    [
+                        PROVIDER_GOOGLE_SHARED,
+                        PROVIDER_LOCAL_FOLDER,
+                        PROVIDER_IMMICH,
+                        PROVIDER_PHOTOPRISM,
+                        PROVIDER_ICLOUD,
+                        PROVIDER_SYNOLOGY,
+                        PROVIDER_NEXTCLOUD,
+                        PROVIDER_ENTE,
+                        PROVIDER_UGREEN,
+                        PROVIDER_MEDIA_SOURCE,
+                    ],
+                )
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema)
@@ -785,11 +801,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(
                     CONF_PHOTOPRISM_AUTH_METHOD,
                     default=PHOTOPRISM_AUTH_APP_PASSWORD,
-                ): vol.In(
-                    {
-                        PHOTOPRISM_AUTH_APP_PASSWORD: "App password (recommended)",
-                        PHOTOPRISM_AUTH_USER_PASSWORD: "Username + password",
-                    }
+                ): _choice(
+                    "photoprism_auth_method",
+                    [PHOTOPRISM_AUTH_APP_PASSWORD, PHOTOPRISM_AUTH_USER_PASSWORD],
                 ),
                 vol.Optional(CONF_PHOTOPRISM_TOKEN): selector.TextSelector(
                     selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
@@ -880,6 +894,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     multiple=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     custom_value=False,
+                    translation_key="albums",
                 )
             )
         if self._pp_people:
@@ -895,6 +910,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     multiple=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     custom_value=False,
+                    translation_key="people",
                 )
             )
         fields[vol.Optional("favorites", default=False)] = selector.BooleanSelector()
@@ -903,12 +919,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Optional(
                 CONF_PHOTOPRISM_IMAGE_SIZE, default=DEFAULT_PHOTOPRISM_IMAGE_SIZE
             )
-        ] = vol.In(
-            {
-                PHOTOPRISM_IMAGE_PREVIEW: "Preview (1280px)",
-                PHOTOPRISM_IMAGE_FULLSIZE: "Full size (1920px)",
-                PHOTOPRISM_IMAGE_ORIGINAL: "High detail (2560px)",
-            }
+        ] = _choice(
+            "photoprism_image_size",
+            [
+                PHOTOPRISM_IMAGE_PREVIEW,
+                PHOTOPRISM_IMAGE_FULLSIZE,
+                PHOTOPRISM_IMAGE_ORIGINAL,
+            ],
         )
         schema = vol.Schema(fields)
         return self.async_show_form(
@@ -969,11 +986,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_ICLOUD_URL): str,
                 vol.Optional(
                     CONF_ICLOUD_IMAGE_SIZE, default=DEFAULT_ICLOUD_IMAGE_SIZE
-                ): vol.In(
-                    {
-                        ICLOUD_IMAGE_FULL: "Full size (best for slideshow)",
-                        ICLOUD_IMAGE_PREVIEW: "Preview (thumbnail, fastest)",
-                    }
+                ): _choice(
+                    "icloud_image_size", [ICLOUD_IMAGE_FULL, ICLOUD_IMAGE_PREVIEW]
                 ),
             }
         )
@@ -1093,11 +1107,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ),
                 vol.Required(
                     CONF_SYNOLOGY_SPACE, default=SYNOLOGY_SPACE_PERSONAL
-                ): vol.In(
-                    {
-                        SYNOLOGY_SPACE_PERSONAL: "Personal (My Photos and albums shared with you)",
-                        SYNOLOGY_SPACE_SHARED: "Shared Space (all of its photos)",
-                    }
+                ): _choice(
+                    "synology_space", [SYNOLOGY_SPACE_PERSONAL, SYNOLOGY_SPACE_SHARED]
                 ),
                 vol.Optional("otp_code"): str,
             }
@@ -1209,12 +1220,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Optional(
                 CONF_SYNOLOGY_IMAGE_SIZE, default=DEFAULT_SYNOLOGY_IMAGE_SIZE
             )
-        ] = vol.In(
-            {
-                SYNOLOGY_IMAGE_LARGE: "Large (best for slideshow)",
-                SYNOLOGY_IMAGE_MEDIUM: "Medium",
-                SYNOLOGY_IMAGE_SMALL: "Small (thumbnail, fastest)",
-            }
+        ] = _choice(
+            "synology_image_size",
+            [SYNOLOGY_IMAGE_LARGE, SYNOLOGY_IMAGE_MEDIUM, SYNOLOGY_IMAGE_SMALL],
         )
         return self.async_show_form(
             step_id=(
@@ -1362,11 +1370,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             {
                 vol.Required(
                     CONF_NEXTCLOUD_AUTH_MODE, default=DEFAULT_NEXTCLOUD_AUTH_MODE
-                ): vol.In(
-                    {
-                        NEXTCLOUD_AUTH_MODE_FOLDER: "Authenticated WebDAV folder",
-                        NEXTCLOUD_AUTH_MODE_PUBLIC: "Public album link",
-                    }
+                ): _choice(
+                    "nextcloud_auth_mode",
+                    [NEXTCLOUD_AUTH_MODE_FOLDER, NEXTCLOUD_AUTH_MODE_PUBLIC],
                 ),
             }
         )
@@ -1439,11 +1445,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ),
                 vol.Optional(
                     CONF_NEXTCLOUD_IMAGE_SIZE, default=DEFAULT_NEXTCLOUD_IMAGE_SIZE
-                ): vol.In(
-                    {
-                        NEXTCLOUD_IMAGE_PREVIEW: "Preview (smoothest slideshow)",
-                        NEXTCLOUD_IMAGE_ORIGINAL: "Original (full quality, slower)",
-                    }
+                ): _choice(
+                    "nextcloud_image_size",
+                    [NEXTCLOUD_IMAGE_PREVIEW, NEXTCLOUD_IMAGE_ORIGINAL],
                 ),
             }
         )
@@ -1504,11 +1508,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_NEXTCLOUD_URL): str,
                 vol.Optional(
                     CONF_NEXTCLOUD_IMAGE_SIZE, default=DEFAULT_NEXTCLOUD_IMAGE_SIZE
-                ): vol.In(
-                    {
-                        NEXTCLOUD_IMAGE_PREVIEW: "Preview (smoothest slideshow)",
-                        NEXTCLOUD_IMAGE_ORIGINAL: "Original (full quality, slower)",
-                    }
+                ): _choice(
+                    "nextcloud_image_size",
+                    [NEXTCLOUD_IMAGE_PREVIEW, NEXTCLOUD_IMAGE_ORIGINAL],
                 ),
             }
         )
@@ -1574,11 +1576,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_ENTE_URL): str,
                 vol.Optional(
                     CONF_ENTE_IMAGE_SIZE, default=DEFAULT_ENTE_IMAGE_SIZE
-                ): vol.In(
-                    {
-                        ENTE_IMAGE_FULL: "Full quality (original file)",
-                        ENTE_IMAGE_PREVIEW: "Preview (faster, softer)",
-                    }
+                ): _choice(
+                    "ente_image_size", [ENTE_IMAGE_FULL, ENTE_IMAGE_PREVIEW]
                 ),
                 vol.Optional(CONF_ENTE_API_ORIGIN): str,
             }

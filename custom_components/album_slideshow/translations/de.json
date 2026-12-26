@@ -275,5 +275,88 @@
       "invalid_album_url": "Das sieht nicht nach einem Link zu einem geteilten Album von Google Fotos aus.",
       "google_cache_clear_failed": "Die gespeicherten Fotos der bisherigen Alben konnten nicht gelöscht werden. Die Liste der Alben wurde nicht geändert. Bitte versuche es erneut."
     }
+  },
+  "selector": {
+    "provider": {
+      "options": {
+        "google_shared": "Google Fotos",
+        "local_folder": "Lokaler Ordner",
+        "immich": "Immich (direkte API, alle Metadaten)",
+        "photoprism": "PhotoPrism (direkte API, alle Metadaten)",
+        "icloud": "Geteiltes iCloud-Album",
+        "synology": "Synology Photos (direkte API, alle Metadaten)",
+        "nextcloud": "Nextcloud (WebDAV-Ordner oder öffentlicher Albumlink)",
+        "ente": "Ente Photos (öffentlicher Albumlink)",
+        "ugreen": "UGREEN NAS (UGOS Photos, experimentell)",
+        "media_source": "Medienquelle (beliebige Quelle, keine Metadaten)"
+      }
+    },
+    "albums": {
+      "options": {
+        "all_albums": "Alle Alben auswählen"
+      }
+    },
+    "people": {
+      "options": {
+        "all_people": "Alle Personen auswählen"
+      }
+    },
+    "immich_image_size": {
+      "options": {
+        "preview": "Vorschau",
+        "fullsize": "Volle Größe",
+        "original": "Original"
+      }
+    },
+    "photoprism_auth_method": {
+      "options": {
+        "app_password": "App-Passwort (empfohlen)",
+        "user_password": "Benutzername + Passwort"
+      }
+    },
+    "photoprism_image_size": {
+      "options": {
+        "fit_1280": "Vorschau (1280px)",
+        "fit_1920": "Volle Größe (1920px)",
+        "fit_2560": "Hohe Detailstufe (2560px)"
+      }
+    },
+    "icloud_image_size": {
+      "options": {
+        "full": "Volle Größe (am besten für die Diashow)",
+        "preview": "Vorschau (Miniaturbild, am schnellsten)"
+      }
+    },
+    "synology_space": {
+      "options": {
+        "personal": "Persönlich (eigene Fotos und mit dir geteilte Alben)",
+        "shared": "Geteilter Bereich (alle Fotos darin)"
+      }
+    },
+    "synology_image_size": {
+      "options": {
+        "xl": "Groß (am besten für die Diashow)",
+        "m": "Mittel",
+        "sm": "Klein (Miniaturbild, am schnellsten)"
+      }
+    },
+    "nextcloud_auth_mode": {
+      "options": {
+        "folder": "WebDAV-Ordner mit Anmeldung",
+        "public_link": "Öffentlicher Albumlink"
+      }
+    },
+    "nextcloud_image_size": {
+      "options": {
+        "preview": "Vorschau (flüssigste Diashow)",
+        "original": "Original (volle Qualität, langsamer)"
+      }
+    },
+    "ente_image_size": {
+      "options": {
+        "full": "Volle Qualität (Originaldatei)",
+        "preview": "Vorschau (schneller, weniger scharf)"
+      }
+    }
   }
 }

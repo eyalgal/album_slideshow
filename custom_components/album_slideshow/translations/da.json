@@ -1,0 +1,362 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tilføj diasshow",
+        "description": "Vælg en kilde til diasshowet.",
+        "data": {
+          "provider": "Kilde"
+        }
+      },
+      "google_shared": {
+        "title": "Google Fotos",
+        "description": "Indsæt et link til et delt album i Google Fotos. Vil du samle flere delte album i ét diasshow, så tilføj hvert link for sig med knappen Tilføj.",
+        "data": {
+          "album_name": "Albumnavn",
+          "album_url": "Link til delt album"
+        }
+      },
+      "local_folder": {
+        "title": "Lokal mappe",
+        "description": "Vælg en mappesti i Home Assistants filsystem. Brug /local/... (svarer til /config/www/...) eller /media/local/... til mediemapper fra en NAS. Se README for detaljer.",
+        "data": {
+          "album_name": "Albumnavn",
+          "local_path": "Mappesti",
+          "recursive": "Medtag undermapper"
+        }
+      },
+      "media_source": {
+        "title": "Mediekilde",
+        "description": "Indsæt indholds-id'et for en mediekilde, der peger på en mappe, for eksempel media-source://immich/SERVER_ID|people eller media-source://media_source/local/Albums. Find mappen i Home Assistants mediebrowser, og kopiér dens media-source://-id. Bemærk: Billeder fra mediekilder har ingen EXIF-data, så dato, GPS og beskrivelse er ikke tilgængelige.",
+        "data": {
+          "album_name": "Albumnavn",
+          "media_content_id": "Mediekildens id (media-source://...)"
+        }
+      },
+      "immich": {
+        "title": "Immich",
+        "description": "Opret direkte forbindelse til din Immich-server for at få alle billedernes metadata (dato, sted, beskrivelse). Opret en API-nøgle i Immich under Kontoindstillinger > API-nøgler.",
+        "data": {
+          "immich_url": "Immich-URL (f.eks. http://192.168.1.10:2283)",
+          "immich_api_key": "API-nøgle"
+        }
+      },
+      "immich_select": {
+        "title": "Immich-kilde",
+        "description": "Vælg en hvilken som helst blanding af album, personer og favoritter; de samles i ét diasshow. Du kan søge i hver liste og vælge alle på én gang. Lad alt stå tomt for at vise alle billeder. Avanceret: Tilføj et Immich-søgefilter (JSON) for også at medtage de resultater; se eksempler i README.",
+        "data": {
+          "album_name": "Navn",
+          "albums": "Album",
+          "people": "Personer",
+          "favorites": "Medtag favoritter",
+          "immich_filter": "Ekstra søgefilter (JSON, valgfrit)",
+          "immich_image_size": "Billedkvalitet",
+          "immich_include_videos": "Medtag videoer (afspilles af Album Slideshow-kortet)",
+          "immich_live_photos": "Afspil bevægelsen i Live Photos (afspilles af Album Slideshow-kortet)"
+        }
+      },
+      "photoprism": {
+        "title": "PhotoPrism",
+        "description": "Opret direkte forbindelse til din PhotoPrism-server for at få alle billedernes metadata (dato, sted, beskrivelse). Brug en appadgangskode (Indstillinger > Konto > Apps og enheder) eller dit brugernavn og din adgangskode. Adgangskoden bliver på serveren og når aldrig browseren.",
+        "data": {
+          "photoprism_url": "PhotoPrism-URL (f.eks. http://192.168.1.10:2342)",
+          "photoprism_auth_method": "Godkendelse",
+          "photoprism_token": "Appadgangskode (ved Appadgangskode)",
+          "photoprism_username": "Brugernavn (ved Brugernavn + adgangskode)",
+          "photoprism_password": "Adgangskode (ved Brugernavn + adgangskode)"
+        }
+      },
+      "photoprism_select": {
+        "title": "PhotoPrism-kilde",
+        "description": "Vælg en hvilken som helst blanding af album, personer og favoritter; de samles i ét diasshow. Du kan søge i hver liste og vælge alle på én gang. Lad alt stå tomt for at vise alle billeder. Avanceret: Tilføj en PhotoPrism-søgning for også at medtage de resultater; se eksempler i README.",
+        "data": {
+          "album_name": "Navn",
+          "albums": "Album",
+          "people": "Personer",
+          "favorites": "Medtag favoritter",
+          "photoprism_filter": "Ekstra søgning (valgfrit)",
+          "photoprism_image_size": "Billedkvalitet"
+        }
+      },
+      "icloud": {
+        "title": "Delt iCloud-album",
+        "description": "Indsæt det offentlige link til et delt iCloud-album (åbn albummet i Fotos, tryk på deleikonet, og kopiér linket til det offentlige websted). Både de ældre links (icloud.com/sharedalbum) og de nyere (photos.icloud.com/shared/album) virker. Du behøver hverken Apple-id eller adgangskode; linket giver selv adgang. Optagelsesdatoen følger med, men Apple medtager ikke sted i delte album.",
+        "data": {
+          "album_name": "Albumnavn",
+          "icloud_url": "Link til delt album",
+          "icloud_image_size": "Billedkvalitet"
+        }
+      },
+      "synology": {
+        "title": "Synology Photos",
+        "description": "Opret forbindelse til Photos-pakken på din Synology-NAS. Angiv DSM-adressen på dit netværk (f.eks. http://192.168.1.10:5000 eller https://192.168.1.10:5001; QuickConnect-adresser understøttes ikke) og en konto. Hvis kontoen bruger totrinsgodkendelse, skal du også angive en aktuel 6-cifret kode én gang; derefter gemmes et token for en betroet enhed, så senere opdateringer ikke kræver en kode. Vælg Personligt for dine egne billeder og album (her vises også album, der er delt med dig), eller Delt område for at vise alle billeder i det fælles bibliotek, hvis det er slået til på din NAS. Tip: Brug en særskilt Photos-konto i stedet for en administratorkonto.",
+        "data": {
+          "synology_url": "DSM-URL",
+          "synology_username": "Brugernavn",
+          "synology_password": "Adgangskode",
+          "synology_space": "Bibliotek",
+          "otp_code": "Totrinskode (kun hvis slået til)"
+        }
+      },
+      "synology_select": {
+        "title": "Synology-kilde",
+        "description": "Vælg, hvad der skal vises. Vælg en hvilken som helst blanding af favoritter, album, personer, steder, tags og emner; de samles i ét diasshow. Lad alt stå tomt for at vise alle billeder i dette område.",
+        "data": {
+          "album_name": "Albumnavn",
+          "favorites": "Favoritter",
+          "albums": "Album",
+          "people": "Personer",
+          "places": "Steder",
+          "tags": "Tags",
+          "subjects": "Emner",
+          "synology_image_size": "Billedkvalitet"
+        }
+      },
+      "synology_shared": {
+        "title": "Synology Delt område",
+        "description": "Dette diasshow viser alle billeder i Delt område og kan ikke afgrænses til album, personer eller tags. Hvis du vil bruge album, som nogen har delt med dig, så luk dette vindue, og tilføj integrationen igen med Personligt.",
+        "data": {
+          "album_name": "Albumnavn",
+          "synology_image_size": "Billedkvalitet"
+        }
+      },
+      "ugreen": {
+        "title": "UGREEN NAS (UGOS Photos)",
+        "description": "Eksperimentel: Opret forbindelse til Photos-appen på en UGREEN-NAS (UGOS Pro). Angiv NAS-adressen med port (f.eks. https://192.168.1.10:9443) og en konto. Denne kilde bruger en udokumenteret API, der er fundet ved reverse engineering, og kan holde op med at virke efter kommende UGOS-opdateringer.",
+        "data": {
+          "ugreen_url": "NAS-URL",
+          "ugreen_username": "Brugernavn",
+          "ugreen_password": "Adgangskode",
+          "ugreen_verify_ssl": "Kontrollér SSL-certifikat"
+        }
+      },
+      "ugreen_select": {
+        "title": "UGREEN-album",
+        "description": "Vælg det album i UGOS Photos, der skal vises.",
+        "data": {
+          "ugreen_album_uuid": "Album"
+        }
+      },
+      "nextcloud": {
+        "title": "Nextcloud",
+        "description": "Vælg, hvordan du vil oprette forbindelse: en WebDAV-mappe med login i dine Nextcloud-filer eller et offentligt delingslink til et album i Nextcloud Photos.",
+        "data": {
+          "nextcloud_auth_mode": "Forbindelsestype"
+        }
+      },
+      "nextcloud_folder": {
+        "title": "Nextcloud-mappe",
+        "description": "Opret forbindelse til en mappe i dine Nextcloud-filer via WebDAV. Angiv serveradressen (f.eks. http://192.168.1.10 eller dit Nextcloud-domæne via HTTPS), dit brugernavn og en appadgangskode (opret en under Indstillinger > Sikkerhed > Enheder og sessioner; ikke din almindelige adgangskode). Angiv en mappesti (f.eks. Photos/Family), eller lad feltet stå tomt for at bruge hele filområdet. Slå Medtag undermapper til for også at vise undermapper.",
+        "data": {
+          "album_name": "Albumnavn",
+          "nextcloud_url": "Server-URL",
+          "nextcloud_username": "Brugernavn",
+          "nextcloud_password": "Appadgangskode",
+          "nextcloud_folder": "Mappesti (valgfrit)",
+          "nextcloud_recursive": "Medtag undermapper",
+          "nextcloud_image_size": "Billedkvalitet"
+        }
+      },
+      "ente": {
+        "title": "Offentligt Ente Photos-album",
+        "description": "Indsæt et link til et offentligt Ente-album, for eksempel {example_url}. Kopiér hele linket, også delen efter #; den del er dekrypteringsnøglen, og albummet kan ikke læses uden den. Du behøver hverken Ente-konto eller adgangskode. Lad API-endepunktet stå tomt, medmindre du selv hoster Ente.",
+        "data": {
+          "album_name": "Albumnavn",
+          "ente_url": "Delingslink til album",
+          "ente_image_size": "Billedkvalitet",
+          "ente_api_origin": "API-endepunkt (kun ved egen hosting)"
+        }
+      },
+      "nextcloud_public": {
+        "title": "Offentligt albumlink fra Nextcloud",
+        "description": "Indsæt et offentligt delingslink til et album i Nextcloud Photos (fra menuen Del i Photos-appen). Du behøver ikke logge ind; linket giver selv adgang.",
+        "data": {
+          "album_name": "Albumnavn",
+          "nextcloud_url": "Delingslink til album",
+          "nextcloud_image_size": "Billedkvalitet"
+        }
+      }
+    },
+    "error": {
+      "invalid_album_url": "Det ligner ikke et link til et delt album i Google Fotos.",
+      "invalid_path": "Stien er tom eller ugyldig.",
+      "invalid_media_source": "Det ligner ikke et id for en mediekilde (det skal begynde med media-source://).",
+      "immich_cannot_connect": "Kunne ikke oprette forbindelse til Immich. Kontrollér URL og API-nøgle.",
+      "immich_invalid_auth": "Immich afviste API-nøglen. Kontrollér, at den er gyldig, og at dens tilladelser omfatter server.about, album.read og person.read.",
+      "immich_no_content": "Der blev ikke fundet album eller navngivne personer på denne Immich-server.",
+      "immich_filter_required": "Brugerdefineret søgning kræver et JSON-filter.",
+      "immich_filter_invalid": "Filteret skal være et gyldigt JSON-objekt. Se eksempler i README.",
+      "immich_people_required": "Vælg mindst én person til kilden Personer.",
+      "immich_albums_required": "Vælg mindst ét album til kilden Album.",
+      "photoprism_cannot_connect": "Kunne ikke oprette forbindelse til PhotoPrism. Kontrollér URL og loginoplysninger.",
+      "photoprism_token_required": "Angiv en appadgangskode, eller skift til Brugernavn + adgangskode.",
+      "photoprism_user_required": "Angiv både brugernavn og adgangskode, eller skift til Appadgangskode.",
+      "invalid_icloud_url": "Det ligner ikke et link til et delt iCloud-album.",
+      "icloud_cannot_connect": "Kunne ikke få adgang til albummet. Kontrollér, at linket er en aktuel offentlig deling.",
+      "synology_cannot_connect": "Kunne ikke oprette forbindelse til Synology. Kontrollér URL, brugernavn og adgangskode.",
+      "synology_quickconnect": "QuickConnect-adresser understøttes ikke. Angiv NAS-adressen på dit netværk, for eksempel http://192.168.1.10:5000 eller https://192.168.1.10:5001.",
+      "synology_url_scheme": "Medtag http:// eller https:// i adressen, for eksempel http://192.168.1.10:5000.",
+      "synology_otp_required": "Denne konto kræver en totrinskode. Angiv en aktuel 6-cifret kode for at fortsætte.",
+      "synology_shared_unavailable": "Kunne ikke få adgang til Delt område. Slå Delt område til i Synology Photos, og sørg for, at kontoen har adgang til det, eller vælg Personligt i stedet.",
+      "nextcloud_cannot_connect": "Kunne ikke oprette forbindelse til Nextcloud. Kontrollér URL, brugernavn, appadgangskode og mappesti.",
+      "invalid_nextcloud_url": "Det ligner ikke et link til et offentligt album i Nextcloud Photos.",
+      "nextcloud_public_cannot_connect": "Kunne ikke oprette forbindelse til Nextcloud-albummet. Kontrollér, at linket stadig er gyldigt.",
+      "invalid_ente_url": "Det ligner ikke et link til et offentligt Ente-album. Det skal se sådan ud: {example_url}, inklusive delen efter #.",
+      "ente_cannot_connect": "Kunne ikke åbne Ente-albummet. Linket kan være udløbet, trukket tilbage eller beskyttet med adgangskode.",
+      "ugreen_cannot_connect": "Kunne ikke oprette forbindelse til UGREEN-NAS'en. Kontrollér URL, brugernavn og adgangskode. Hvis NAS'en bruger et selvsigneret certifikat, så slå Kontrollér SSL-certifikat fra.",
+      "ugreen_no_albums": "Der blev ikke fundet album på denne UGREEN-NAS."
+    }
+  },
+  "options": {
+    "step": {
+      "google_metadata": {
+        "title": "Metadata og privatliv i Google Fotos",
+        "description": "Billedbeskrivelser, kameraoplysninger og eksponeringsdata hentes fra Googles udokumenterede offentlige endepunkt uden Google-login. Resultaterne gemmes i cachen; manglende metadata forhindrer ikke diasshowet i at blive indlæst.\n\nGPS fra originalbilleder er et særskilt tilvalg og er slået fra som standard. Der læses op til 256 KB pr. billede. Google medtager kun GPS i delte originaler, når deling af placering er slået til for albummet; alle med albumlinket kan så se den præcise GPS-placering. Hvis du ændrer albummets deling af placering, så slå denne indstilling fra og til igen for at scanne på ny. Koordinater gemmes i Home Assistant og vises i kameraets attributter. Steder, som Google har tilføjet eller anslået, er ikke med.\n\nOpslag af stednavne er også slået fra som standard. Det kræver, at GPS læses fra originalerne, og sender koordinater til den offentlige OpenStreetMap-tjeneste Nominatim. Når du slår GPS fra originalerne fra, skjules koordinater og stednavne, og begge opslag stopper; tidligere historik og sikkerhedskopier slettes ikke.",
+        "data": {
+          "google_metadata": "Hent billedernes metadata (eksperimentel)",
+          "google_location": "Læs GPS fra originalbilleder (tilvalg)",
+          "reverse_geocode": "Slå stednavne for GPS op via OpenStreetMap (tilvalg)",
+          "hide_home_country": "Skjul landet for steder i dit hjemland"
+        }
+      },
+      "init": {
+        "title": "Indstillinger for placering og privatliv",
+        "description": "Omvendt geokodning sender GPS-koordinaterne fra dine billeders EXIF-data til den offentlige OpenStreetMap-tjeneste Nominatim for at finde et læsbart stednavn. Koordinaterne afrundes til ca. 100 m før opslaget og gemmes på disken. Slå dette fra for at holde koordinaterne helt lokale; attributterne for breddegrad og længdegrad virker i begge tilfælde.",
+        "data": {
+          "reverse_geocode": "Find stednavne for GPS-koordinater fra EXIF via OpenStreetMap",
+          "hide_home_country": "Skjul landet for steder i dit hjemland"
+        }
+      },
+      "immich_select": {
+        "title": "Immich-kilde",
+        "description": "Skift, hvilke album, personer og favoritter dette diasshow viser. Når du gemmer, genindlæses diasshowet; dets entiteter, indstillinger og skjulte billeder bevares.",
+        "data": {
+          "album_name": "Navn",
+          "albums": "Album",
+          "people": "Personer",
+          "favorites": "Medtag favoritter",
+          "immich_filter": "Ekstra søgefilter (JSON, valgfrit)",
+          "immich_image_size": "Billedkvalitet",
+          "immich_include_videos": "Medtag videoer (afspilles af Album Slideshow-kortet)",
+          "immich_live_photos": "Afspil bevægelsen i Live Photos (afspilles af Album Slideshow-kortet)",
+          "reverse_geocode": "Slå GPS-placeringer fra EXIF op via OpenStreetMap",
+          "hide_home_country": "Skjul landet for steder i dit hjemland",
+          "osm_place_names": "Brug stednavne fra OpenStreetMap i stedet for fra Immich"
+        }
+      },
+      "connection": {
+        "title": "Immich-forbindelse",
+        "description": "Den gemte Immich-URL eller API-nøgle virker ikke længere. Opdater dem for at fortsætte.",
+        "data": {
+          "immich_url": "Immich-URL (f.eks. http://192.168.1.10:2283)",
+          "immich_api_key": "API-nøgle"
+        }
+      },
+      "google_menu": {
+        "title": "Google Fotos",
+        "menu_options": {
+          "google_albums": "Delte album",
+          "google_metadata": "Billedernes metadata og privatliv"
+        }
+      },
+      "google_albums": {
+        "title": "Delte album",
+        "description": "Tilføj eller fjern links til delte album i Google Fotos. Billeder fra alle album samles i ét diasshow; et billede, der findes i flere album, vises kun én gang. Indstillinger og skjulte billeder bevares, når du ændrer listen.",
+        "data": {
+          "album_urls": "Link til delt album"
+        }
+      }
+    },
+    "error": {
+      "immich_cache_clear_failed": "Kunne ikke rydde cachen for den forrige billedkilde. Ingen kildeindstillinger blev ændret. Prøv igen.",
+      "immich_cannot_connect": "Kunne ikke oprette forbindelse til Immich. Kontrollér URL og API-nøgle.",
+      "immich_invalid_auth": "Immich afviste API-nøglen. Kontrollér, at den er gyldig, og at dens tilladelser omfatter server.about, album.read og person.read.",
+      "immich_filter_invalid": "Filteret skal være et gyldigt JSON-objekt. Se eksempler i README.",
+      "invalid_album_url": "Det ligner ikke et link til et delt album i Google Fotos.",
+      "google_cache_clear_failed": "Kunne ikke rydde de gemte billeder fra de forrige album. Albumlisten blev ikke ændret. Prøv igen."
+    }
+  },
+  "selector": {
+    "provider": {
+      "options": {
+        "google_shared": "Google Fotos",
+        "local_folder": "Lokal mappe",
+        "immich": "Immich (direkte API, alle metadata)",
+        "photoprism": "PhotoPrism (direkte API, alle metadata)",
+        "icloud": "Delt iCloud-album",
+        "synology": "Synology Photos (direkte API, alle metadata)",
+        "nextcloud": "Nextcloud (WebDAV-mappe eller offentligt albumlink)",
+        "ente": "Ente Photos (offentligt albumlink)",
+        "ugreen": "UGREEN NAS (UGOS Photos, eksperimentel)",
+        "media_source": "Mediekilde (enhver kilde, ingen metadata)"
+      }
+    },
+    "albums": {
+      "options": {
+        "all_albums": "Vælg alle album"
+      }
+    },
+    "people": {
+      "options": {
+        "all_people": "Vælg alle personer"
+      }
+    },
+    "immich_image_size": {
+      "options": {
+        "preview": "Forhåndsvisning",
+        "fullsize": "Fuld størrelse",
+        "original": "Original"
+      }
+    },
+    "photoprism_auth_method": {
+      "options": {
+        "app_password": "Appadgangskode (anbefales)",
+        "user_password": "Brugernavn + adgangskode"
+      }
+    },
+    "photoprism_image_size": {
+      "options": {
+        "fit_1280": "Forhåndsvisning (1280px)",
+        "fit_1920": "Fuld størrelse (1920px)",
+        "fit_2560": "Høj detaljegrad (2560px)"
+      }
+    },
+    "icloud_image_size": {
+      "options": {
+        "full": "Fuld størrelse (bedst til diasshow)",
+        "preview": "Forhåndsvisning (miniature, hurtigst)"
+      }
+    },
+    "synology_space": {
+      "options": {
+        "personal": "Personligt (egne billeder og album delt med dig)",
+        "shared": "Delt område (alle billeder deri)"
+      }
+    },
+    "synology_image_size": {
+      "options": {
+        "xl": "Stor (bedst til diasshow)",
+        "m": "Mellem",
+        "sm": "Lille (miniature, hurtigst)"
+      }
+    },
+    "nextcloud_auth_mode": {
+      "options": {
+        "folder": "WebDAV-mappe med login",
+        "public_link": "Offentligt albumlink"
+      }
+    },
+    "nextcloud_image_size": {
+      "options": {
+        "preview": "Forhåndsvisning (mest flydende diasshow)",
+        "original": "Original (fuld kvalitet, langsommere)"
+      }
+    },
+    "ente_image_size": {
+      "options": {
+        "full": "Fuld kvalitet (originalfil)",
+        "preview": "Forhåndsvisning (hurtigere, mindre skarp)"
+      }
+    }
+  }
+}

@@ -275,5 +275,88 @@
       "invalid_album_url": "That does not look like a Google Photos shared album link.",
       "google_cache_clear_failed": "Could not clear the saved photos from the previous albums. The album list was not changed. Please try again."
     }
+  },
+  "selector": {
+    "provider": {
+      "options": {
+        "google_shared": "Google Photos",
+        "local_folder": "Local Folder",
+        "immich": "Immich (direct API, full metadata)",
+        "photoprism": "PhotoPrism (direct API, full metadata)",
+        "icloud": "iCloud Shared Album",
+        "synology": "Synology Photos (direct API, full metadata)",
+        "nextcloud": "Nextcloud (WebDAV folder or public album link)",
+        "ente": "Ente Photos (public album link)",
+        "ugreen": "UGREEN NAS (UGOS Photos, experimental)",
+        "media_source": "Media Source (any source, no metadata)"
+      }
+    },
+    "albums": {
+      "options": {
+        "all_albums": "Select all albums"
+      }
+    },
+    "people": {
+      "options": {
+        "all_people": "Select all people"
+      }
+    },
+    "immich_image_size": {
+      "options": {
+        "preview": "Preview",
+        "fullsize": "Full size",
+        "original": "Original"
+      }
+    },
+    "photoprism_auth_method": {
+      "options": {
+        "app_password": "App password (recommended)",
+        "user_password": "Username + password"
+      }
+    },
+    "photoprism_image_size": {
+      "options": {
+        "fit_1280": "Preview (1280px)",
+        "fit_1920": "Full size (1920px)",
+        "fit_2560": "High detail (2560px)"
+      }
+    },
+    "icloud_image_size": {
+      "options": {
+        "full": "Full size (best for slideshow)",
+        "preview": "Preview (thumbnail, fastest)"
+      }
+    },
+    "synology_space": {
+      "options": {
+        "personal": "Personal (My Photos and albums shared with you)",
+        "shared": "Shared Space (all of its photos)"
+      }
+    },
+    "synology_image_size": {
+      "options": {
+        "xl": "Large (best for slideshow)",
+        "m": "Medium",
+        "sm": "Small (thumbnail, fastest)"
+      }
+    },
+    "nextcloud_auth_mode": {
+      "options": {
+        "folder": "Authenticated WebDAV folder",
+        "public_link": "Public album link"
+      }
+    },
+    "nextcloud_image_size": {
+      "options": {
+        "preview": "Preview (smoothest slideshow)",
+        "original": "Original (full quality, slower)"
+      }
+    },
+    "ente_image_size": {
+      "options": {
+        "full": "Full quality (original file)",
+        "preview": "Preview (faster, softer)"
+      }
+    }
   }
 }

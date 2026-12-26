@@ -36,7 +36,8 @@ screen or a card on any dashboard.
 - Smooth transitions between photos, including fade, slide, wipe and zoom.
 - Big clock layouts with today's date and the weather, sized to fit the card.
 - Captions with the photo's date, place, description or camera details, when the source provides them.
-- The card and its editor in 10 languages, following your Home Assistant profile.
+- The card, its editor and the setup screens in 10 languages, following your Home
+  Assistant profile.
 - Optional controls to move between slides, pause, and hide photos.
 - Immich videos and Live Photos, with optional sound.
 
