@@ -287,6 +287,16 @@ function isAlbumSlideshowCamera(state) {
   );
 }
 
+/** IDs of the Album Slideshow cameras. Listing ``hass.states`` would make
+ * tools that track which entities a view reads treat it as reading them all. */
+function albumSlideshowCameraIds(hass) {
+  const entities = hass?.entities;
+  const ids = entities
+    ? Object.keys(entities).filter((id) => id.startsWith("camera.") && entities[id].platform === "album_slideshow")
+    : Object.keys(hass?.states || {});
+  return ids.filter((id) => isAlbumSlideshowCamera(hass.states?.[id]));
+}
+
 class PhotoControls {
   constructor(container, getHass, onActivity = () => {}, onNavigate = () => {}) {
     this._getHass = getHass;
@@ -757,18 +767,9 @@ class PhotoControlsReveal {
 function createAlbumSlideshowCardClass(Base) {
   return class AlbumSlideshowCard extends Base {
   static getStubConfig(hass) {
-    let entity = "";
-    if (hass && hass.states) {
-      for (const id of Object.keys(hass.states)) {
-        if (isAlbumSlideshowCamera(hass.states[id])) {
-          entity = id;
-          break;
-        }
-      }
-    }
     return {
       type: "custom:album-slideshow-card",
-      entity,
+      entity: albumSlideshowCameraIds(hass)[0] || "",
       transition: "random",
       duration: 600,
     };
@@ -2820,12 +2821,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
   }
 
   _countSlideshowCameras() {
-    if (!this._hass) return 0;
-    let n = 0;
-    for (const id of Object.keys(this._hass.states)) {
-      if (isAlbumSlideshowCamera(this._hass.states[id])) n++;
-    }
-    return n;
+    return albumSlideshowCameraIds(this._hass).length;
   }
 
   /** Resolve the integration entities that live on the same device as the

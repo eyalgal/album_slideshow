@@ -3000,3 +3000,200 @@ test("a weather icon leads its temperature in right-to-left captions", () => wit
   }
   assert.match(source, /\.cap-rtl \.cap-with-icon \{ direction: rtl;/);
 }));
+
+// -- hass.states is only read by ID --------------------------------------------
+
+/** States that can be read by ID; listing them throws and is recorded, in
+ * case the error is caught along the way. */
+function unlistableStates(states, listings) {
+  return new Proxy(states, { ownKeys() {
+    listings.push(new Error("hass.states was listed").stack);
+    throw new Error("hass.states was listed");
+  } });
+}
+
+/** A fake element that finds any child asked for, so a whole card can run. */
+class FakeHost extends FakeElement {
+  constructor(tag) {
+    super(tag);
+    this.found = new Map();
+    this.plays = 0;
+    this.style.setProperty = () => {};
+  }
+  querySelector(selector) {
+    if (!this.found.has(selector)) this.found.set(selector, new FakeHost());
+    return this.found.get(selector);
+  }
+  getElementById(id) { return this.querySelector(`#${id}`); }
+  querySelectorAll(selector) {
+    return selector === ".control-group" ? [this.querySelector("nav"), this.querySelector("visibility")] : [];
+  }
+  attachShadow() { this.shadowRoot = new FakeHost(); return this.shadowRoot; }
+  getAttribute(name) { return this[name] || null; }
+  setAttribute(name, value) { this[name] = value; }
+  removeAttribute(name) { delete this[name]; }
+  play() { this.plays += 1; return Promise.resolve(); }
+  pause() {}
+  load() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  dispatchEvent(event) { this.lastEvent = event; }
+}
+
+test("a card on a dashboard never lists hass.states", async () => {
+  const names = ["document", "Image", "ResizeObserver", "Event", "FakeHost"];
+  const previous = Object.fromEntries(names.map(name => [name, context[name]]));
+  const timers = useFakeTimers();
+  const images = [];
+  Object.assign(context, {
+    document: {
+      visibilityState: "visible",
+      createElement: tag => new FakeHost(tag), createTextNode: data => new FakeText(data),
+      addEventListener() {}, removeEventListener() {},
+    },
+    Image: class { constructor() { images.push(this); } },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    Event,
+    FakeHost,
+  });
+  try {
+    const listings = [];
+    const calls = [];
+    const states = {
+      "weather.home": { state: "sunny", attributes: { temperature: 71.6 } },
+      "sun.sun": { state: "above_horizon", attributes: {} },
+      "light.kitchen": { state: "off", attributes: {} },
+    };
+    const CardClass = vm.runInContext("createAlbumSlideshowCardClass(FakeHost)", context);
+    const card = new CardClass();
+    card.setConfig({
+      entity: "camera.album", tap_action: "more-info", photo_controls: "always", video_audio: "muted",
+      captions: [
+        { style: "big_clock", weather_entity: "weather.home" },
+        { show: ["location", "weather"], position: "bottom-right", weather_entity: "weather.home", weather_display: "icon_temperature" },
+      ],
+    });
+    const update = changes => {
+      Object.assign(states, changes);
+      card.hass = {
+        locale: { language: "en" }, config: { time_zone: "UTC" },
+        states: unlistableStates({ ...states }, listings),
+        formatEntityState: state => state.state,
+        formatEntityAttributeValue: state => `${state.attributes.temperature} °F`,
+        callWS: async message => {
+          calls.push(message.service || message.type);
+          if (message.type === "config/entity_registry/list") {
+            return [{ config_entry_id: "album", unique_id: "album_paused", entity_id: "switch.album_paused" }];
+          }
+          return { response: { total: 1, photos: [{ photo_id: "h", name: "Hidden", in_album: true }] } };
+        },
+      };
+      images.splice(0).forEach(image => image.onload());
+    };
+    const camera = (frame, attributes = {}) => ({ "camera.album": { entity_id: "camera.album", state: "idle", attributes: {
+      entry_id: "album", frame_id: frame, entity_picture: `/camera.jpg?frame=${frame}`, displayed_photo_ids: [`photo-${frame}`],
+      hidden_revision: 0, hidden_photo_count: 1, undo_hide_available: true, previous_frames_cached: 1, media_count: 9,
+      fill_mode: "blur", blur_brightness: 60, paused: false, pause_when_unwatched: true,
+      caption_frames: [{ location: `Place ${frame}` }], ...attributes,
+    } } });
+    const root = card.shadowRoot;
+    const captions = () => root.getElementById("captions").textContent;
+    const video = root.getElementById("video");
+    const controls = root.getElementById("photo-controls");
+    const press = async id => { controls.shadowRoot.getElementById(id).dispatch("click"); await flush(); };
+
+    card.isConnected = true;
+    card.connectedCallback();
+    update({});
+    assert.equal(root.getElementById("placeholder").textContent, "Entity not found: camera.album");
+
+    // Photos, with the clock and weather captions.
+    update(camera(1));
+    update(camera(2));
+    assert.match(captions(), /Place 2/);
+    assert.match(captions(), /72°/);
+    update({ "light.kitchen": { state: "on", attributes: {} } });
+    update({ "weather.home": { state: "partlycloudy", attributes: { temperature: 65 } } });
+    assert.match(captions(), /65°/);
+    update({ "sun.sun": { state: "below_horizon", attributes: {} } });
+    timers.runAll();
+
+    // Videos and Live Photos, playing and paused.
+    const clip = { media_kind: "video", video_url: "/clip.mp4" };
+    update(camera(3, clip));
+    assert.equal(video.src, "/clip.mp4");
+    assert.equal(video.plays, 1);
+    update(camera(3, { ...clip, paused: true }));
+    update(camera(3, clip));
+    assert.equal(video.plays, 2);
+    root.getElementById("sound").dispatch("click", { stopPropagation() {} });
+    update(camera(4, { media_kind: "live_photo", video_url: "/motion.mp4" }));
+    assert.equal(video.src, "/motion.mp4");
+
+    // The photo controls.
+    for (const id of ["next", "previous", "pause", "hide", "undo", "manage"]) await press(id);
+    for (const service of ["next_slide", "previous_slide", "turn_on", "hide_photo", "undo_hide", "list_hidden_photos"]) {
+      assert.ok(calls.includes(service), service);
+    }
+    assert.ok(calls.includes("album_slideshow/viewer_heartbeat"));
+
+    // Hidden, empty, reloading and missing cameras, then back again.
+    update(camera(5, { hidden_revision: 1 }));
+    update(camera(5, { hidden_revision: 1, displayed_photo_ids: [], empty_reason: "all_hidden" }));
+    assert.equal(root.getElementById("placeholder").textContent, "All photos hidden");
+    update({ "camera.album": { entity_id: "camera.album", state: "unavailable", attributes: {} } });
+    delete states["camera.album"];
+    update({});
+    assert.equal(root.getElementById("placeholder").textContent, "Entity not found: camera.album");
+    update(camera(6, { hidden_revision: 1 }));
+    assert.match(captions(), /Place 6/);
+
+    // A tap, a slide held back by it, and leaving and reopening the view.
+    root.querySelector("ha-card").dispatch("click");
+    assert.equal(card.lastEvent.type, "hass-more-info");
+    update(camera(7, { hidden_revision: 1 }));
+    timers.runAll();
+    card.isConnected = false;
+    card.disconnectedCallback();
+    card.isConnected = true;
+    card.connectedCallback();
+    update(camera(8, { hidden_revision: 1 }));
+
+    assert.deepEqual(listings, []);
+  } finally {
+    timers.restore();
+    Object.assign(context, previous);
+  }
+});
+
+test("the card picker and editor find cameras without listing hass.states", () => {
+  const listings = [];
+  const slideshow = id => ({ entity_id: id, state: "idle", attributes: { frame_id: 1 } });
+  const states = {
+    "camera.door": { entity_id: "camera.door", state: "idle", attributes: {} },
+    "camera.first": slideshow("camera.first"),
+    "camera.second": slideshow("camera.second"),
+  };
+  const entities = {
+    "camera.door": { platform: "generic" },
+    "sensor.first_photos": { platform: "album_slideshow" },
+    "camera.removed": { platform: "album_slideshow" },
+    "camera.first": { platform: "album_slideshow" },
+  };
+  const hass = { entities, states: unlistableStates(states, listings) };
+  assert.equal(Card.getStubConfig(hass).entity, "camera.first");
+  const editor = newEditor();
+  assert.equal(editor._countSlideshowCameras(), 0);
+  editor._hass = hass;
+  assert.equal(editor._countSlideshowCameras(), 1);
+  // A camera added while the editor is open is noticed.
+  editor._hass = { ...hass, entities: { ...entities, "camera.second": { platform: "album_slideshow" } } };
+  assert.equal(editor._countSlideshowCameras(), 2);
+  assert.deepEqual(listings, []);
+
+  // Without an entity registry, the states are all there is.
+  assert.equal(Card.getStubConfig({ states }).entity, "camera.first");
+  editor._hass = { states };
+  assert.equal(editor._countSlideshowCameras(), 2);
+  assert.equal(Card.getStubConfig(undefined).entity, "");
+});
