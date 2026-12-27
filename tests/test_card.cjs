@@ -2640,11 +2640,12 @@ test("clock styles render their rows with the style's classes", () => withFakeDo
   card._renderCaptions(slideCaption("Lake Tahoe"), false);
   const [clockBox, photoBox] = captionBoxes(container.children[0]);
   assert.ok(clockBox.classList.contains("cap-style-big_clock_side"));
-  // A soft shade behind the clock, only in the layer that never fades.
-  const [liveClock, livePhoto] = container.children[0].children;
-  assert.match(liveClock.style.backgroundImage, /^radial-gradient\(ellipse 80cqmin 52cqmin at 0% 100%,/);
-  assert.equal(livePhoto.style.backgroundImage, "");
-  assert.equal(container.children[1].children[0].style.backgroundImage, "");
+  // A soft shade behind the clock, only in the layer that never fades. It is
+  // drawn on the layer, since a region is too short for it and would cut it off.
+  const [live, photo] = container.children;
+  assert.match(live.style.backgroundImage, /^radial-gradient\(ellipse 80cqmin 52cqmin at 0% 100%,/);
+  assert.equal(photo.style.backgroundImage, "");
+  assert.ok([...live.children, ...photo.children].every(region => !region.style.backgroundImage));
   const [today, clockRow] = clockBox.children;
   assert.ok(today.textContent.length > 0 && !today.classList.contains("cap-row"));
   assert.ok(clockRow.classList.contains("cap-clock-row"));

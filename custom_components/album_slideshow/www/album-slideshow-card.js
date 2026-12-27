@@ -2243,12 +2243,14 @@ function createAlbumSlideshowCardClass(Base) {
       });
       region.style.justifyContent = justify[plan.h] || "flex-start";
       region.style.alignItems = align[plan.v] || "flex-end";
-      region.style.backgroundImage = visible === "live" ? this._captionScrim(plan) : "";
       const stack = region._captionStack;
       stack.style.alignItems = justify[plan.h] || "flex-start";
       this._placeCaptionChildren(stack, plan.boxes.map((box) => this._syncCaptionBox(stack, box, visible)));
       return region;
     }));
+    // On the layer, which fills the card: a region would cut the shade off in a line.
+    layer.style.backgroundImage = visible === "live"
+      ? regions.map((plan) => this._captionScrim(plan)).filter(Boolean).join(", ") : "";
     this._layoutCaptionRegions(layer);
   }
 
@@ -2257,10 +2259,8 @@ function createAlbumSlideshowCardClass(Base) {
   _captionScrim(plan) {
     const clock = plan.boxes.find((box) => CLOCK_STYLES.has(box.cap.style) && box.cap.shadow);
     if (!clock) return "";
-    const x = { left: 0, center: 50, right: 100 }[plan.h] ?? 0;
-    const y = { top: 0, center: 50, bottom: 100 }[plan.v] ?? 100;
     const size = CLOCK_SIZES[clock.cap.size] ?? CLOCK_SIZES.medium;
-    return `radial-gradient(ellipse ${20 * size}cqmin ${13 * size}cqmin at ${x}% ${y}%, ` +
+    return `radial-gradient(ellipse ${20 * size}cqmin ${13 * size}cqmin at ${plan.anchorX * 100}% ${plan.anchorY * 100}%, ` +
       "rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.22) 50%, transparent)";
   }
 
