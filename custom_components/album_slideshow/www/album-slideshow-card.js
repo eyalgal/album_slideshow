@@ -33,7 +33,7 @@
  *                           # allows it, falling back to that button.
  */
 
-const VERSION = "1.20.1";
+const VERSION = "1.20.2";
 
 const ANIMATED_TRANSITIONS = [
   "fade",
@@ -212,7 +212,7 @@ const DATE_FORMAT_PRESETS = {
 
 // Languages with a file in ``translations/``, keyed by the English text.
 // Text without a translation shows in English.
-const TRANSLATED_LANGUAGES = new Set(["da", "de", "es", "fr", "he", "it", "nl", "pl", "sv"]);
+const TRANSLATED_LANGUAGES = new Set(["da", "de", "es", "fr", "he", "it", "nl", "pl", "pt", "pt-BR", "sv", "zh-Hans", "zh-Hant"]);
 const RTL_LANGUAGES = new Set(["ar", "fa", "he", "ur"]);
 const TRANSLATION_PATH = "/album_slideshow_static/translations";
 const translations = new Map();
@@ -225,14 +225,22 @@ function cardLocale(hass) {
 }
 
 function cardLanguage(hass) {
-  const language = cardLocale(hass).toLowerCase().split(/[-_]/)[0];
+  const locale = cardLocale(hass).toLowerCase();
+  const language = locale.split(/[-_]/)[0];
+  if (language === "zh") return /hant|^zh[-_](tw|hk|mo)/.test(locale) ? "zh-Hant" : "zh-Hans";
+  if (/^pt[-_]br/.test(locale)) return "pt-BR";
   return language === "iw" ? "he" : language;
+}
+
+/** ``Object.hasOwn`` for older tablets; it needs Chrome 93. */
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
 }
 
 /** Translate English ``text`` and fill in its ``{name}`` placeholders. */
 function localize(hass, text, values = {}) {
   const translated = translations.get(cardLanguage(hass))?.[text] || text;
-  return translated.replace(/\{(\w+)\}/g, (match, name) => (Object.hasOwn(values, name) ? String(values[name]) : match));
+  return translated.replace(/\{(\w+)\}/g, (match, name) => (hasOwn(values, name) ? String(values[name]) : match));
 }
 
 async function fetchTranslations(language) {
@@ -881,7 +889,7 @@ function createAlbumSlideshowCardClass(Base) {
     if (show.length === 0) return null;
     let position = String(raw.position || "bottom-left").toLowerCase();
     if (!CAPTION_POSITIONS.has(position)) position = "bottom-left";
-    const size = Object.hasOwn(CLOCK_SIZES, raw.size) ? raw.size : "medium";
+    const size = hasOwn(CLOCK_SIZES, raw.size) ? raw.size : "medium";
     const color =
       typeof raw.color === "string" && raw.color.trim()
         ? raw.color.trim()
@@ -895,7 +903,7 @@ function createAlbumSlideshowCardClass(Base) {
     // Clock styles size with the card and have their own default weight.
     if (clockStyle) {
       fontSize = `max(10px, ${CLOCK_SIZES[size]}cqmin)`;
-      if (!Object.hasOwn(CAPTION_WEIGHT_MAP, String(raw.font_weight || "").toLowerCase())) fontWeight = CLOCK_WEIGHTS[style];
+      if (!hasOwn(CAPTION_WEIGHT_MAP, String(raw.font_weight || "").toLowerCase())) fontWeight = CLOCK_WEIGHTS[style];
     }
     return {
       show,
@@ -3147,7 +3155,7 @@ function createAlbumSlideshowCardEditorClass(Base) {
       caption_show: show,
       caption_position: c.position || CAPTION_DEFAULTS.position,
       caption_style: style,
-      caption_size: Object.hasOwn(CLOCK_SIZES, c.size) ? c.size : CAPTION_DEFAULTS.size,
+      caption_size: hasOwn(CLOCK_SIZES, c.size) ? c.size : CAPTION_DEFAULTS.size,
       caption_per_image: c.per_image !== false,
       caption_date_format: c.date_format || CAPTION_DEFAULTS.date_format,
       caption_current_date_format: c.current_date_format ||

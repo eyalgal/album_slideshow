@@ -2849,7 +2849,10 @@ test("the language follows the user's Home Assistant setting, then the browser",
   assert.equal(language({ locale: { language: "es-419" }, language: "de" }), "es");
   assert.equal(language({ language: "de" }), "de");
   assert.equal(language({ locale: { language: "iw" } }), "he");
-  assert.equal(language({ locale: { language: "zh-Hans" } }), "zh");
+  for (const [locale, expected] of [["zh-Hans", "zh-Hans"], ["zh-CN", "zh-Hans"], ["zh", "zh-Hans"], ["zh-Hant", "zh-Hant"],
+    ["zh-TW", "zh-Hant"], ["zh-HK", "zh-Hant"], ["pt", "pt"], ["pt-PT", "pt"], ["pt-BR", "pt-BR"], ["pt_br", "pt-BR"]]) {
+    assert.equal(language({ locale: { language: locale } }), expected);
+  }
   context.navigator = { language: "sv-SE" };
   try {
     assert.equal(language(undefined), "sv");
@@ -2863,7 +2866,7 @@ test("text without a translation shows in English", () => withLanguage("de", has
   context.hassUnderTest = hass;
   assert.equal(vm.runInContext('localize(hassUnderTest, "Cancel")', context), "Abbrechen");
   assert.equal(vm.runInContext('localize(hassUnderTest, "Brand new text")', context), "Brand new text");
-  assert.equal(vm.runInContext('localize({ locale: { language: "pt" } }, "Cancel")', context), "Cancel");
+  assert.equal(vm.runInContext('localize({ locale: { language: "ja" } }, "Cancel")', context), "Cancel");
   assert.equal(vm.runInContext('localize(hassUnderTest, "Restore {name}", { name: "$& {count}.jpg" })', context), "$& {count}.jpg wiederherstellen");
 }));
 
@@ -3197,4 +3200,20 @@ test("the card picker and editor find cameras without listing hass.states", () =
   editor._hass = { states };
   assert.equal(editor._countSlideshowCameras(), 2);
   assert.equal(Card.getStubConfig(undefined).entity, "");
+});
+
+test("the card works on older tablets without Object.hasOwn", () => {
+  const old = vm.createContext({ console, setInterval: () => 0, clearInterval: () => {} });
+  vm.runInContext("delete Object.hasOwn;", old);
+  vm.runInContext(source.slice(0, source.indexOf("\ndefineAlbumSlideshowCards();")), old);
+  assert.equal(vm.runInContext('localize(null, "Hidden photos ({count})", { count: 2 })', old), "Hidden photos (2)");
+  assert.equal(vm.runInContext('localize(null, "{toString}")', old), "{toString}");
+  const OldCard = vm.runInContext("createAlbumSlideshowCardClass(class {})", old);
+  const card = Object.create(OldCard.prototype);
+  card.setConfig({ entity: "camera.test", captions: [{ show: ["date"] }, { style: "big_clock", size: "large" }] });
+  assert.equal(card._config.captions.length, 2);
+  assert.equal(card._config.captions[1].font_size, "max(10px, 5.2cqmin)");
+  const editor = new (vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", old))();
+  assert.equal(editor._captionData({ style: "big_clock", size: "large" }).caption_size, "large");
+  assert.doesNotMatch(source, /Object\.hasOwn\(|structuredClone\(|\.replaceAll\(|\.at\(-?\d/);
 });

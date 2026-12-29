@@ -1,0 +1,362 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "添加相册幻灯片",
+        "description": "选择幻灯片的照片来源。",
+        "data": {
+          "provider": "来源"
+        }
+      },
+      "google_shared": {
+        "title": "Google 相册",
+        "description": "粘贴 Google 相册共享相册的链接。如需将多个共享相册合并为一个幻灯片，请使用“添加”按钮逐个添加链接。",
+        "data": {
+          "album_name": "相册名称",
+          "album_url": "共享相册链接"
+        }
+      },
+      "local_folder": {
+        "title": "本地文件夹",
+        "description": "选择 Home Assistant 文件系统中的文件夹路径。使用 /local/...（对应 /config/www/...），或使用 /media/local/... 访问从 NAS 挂载的媒体文件夹。详情请参阅 README。",
+        "data": {
+          "album_name": "相册名称",
+          "local_path": "文件夹路径",
+          "recursive": "包含子文件夹"
+        }
+      },
+      "media_source": {
+        "title": "媒体源",
+        "description": "粘贴指向文件夹的媒体源内容 ID，例如 media-source://immich/SERVER_ID|people 或 media-source://media_source/local/Albums。在 Home Assistant 的媒体浏览器中打开该文件夹，然后复制其 media-source:// ID。注意：媒体源中的照片没有 EXIF 数据，因此无法使用日期、GPS 和描述。",
+        "data": {
+          "album_name": "相册名称",
+          "media_content_id": "媒体源 ID (media-source://...)"
+        }
+      },
+      "immich": {
+        "title": "Immich",
+        "description": "直接连接到您的 Immich 服务器，以获取照片的完整元数据（日期、位置、描述）。请在 Immich 的“账户设置 > API 密钥”中创建 API 密钥。",
+        "data": {
+          "immich_url": "Immich 网址（例如 http://192.168.1.10:2283 ）",
+          "immich_api_key": "API 密钥"
+        }
+      },
+      "immich_select": {
+        "title": "Immich 来源",
+        "description": "可任意勾选相册、人物和收藏，它们会合并为一个幻灯片。每个列表都支持搜索和全选。全部留空则显示所有照片。高级：添加 Immich 搜索过滤器 (JSON) 可同时包含其结果，示例请参阅 README。",
+        "data": {
+          "album_name": "名称",
+          "albums": "相册",
+          "people": "人物",
+          "favorites": "包含收藏",
+          "immich_filter": "额外的搜索过滤器（JSON，可选）",
+          "immich_image_size": "图像质量",
+          "immich_include_videos": "包含视频（由 Album Slideshow 卡片播放）",
+          "immich_live_photos": "播放实况照片的动态效果（由 Album Slideshow 卡片播放）"
+        }
+      },
+      "photoprism": {
+        "title": "PhotoPrism",
+        "description": "直接连接到您的 PhotoPrism 服务器，以获取照片的完整元数据（日期、位置、描述）。请使用应用密码（设置 > 账户 > 应用和设备）或您的用户名和密码。密码只保存在服务器端，绝不会传到浏览器。",
+        "data": {
+          "photoprism_url": "PhotoPrism 网址（例如 http://192.168.1.10:2342 ）",
+          "photoprism_auth_method": "身份验证",
+          "photoprism_token": "应用密码（用于“应用密码”）",
+          "photoprism_username": "用户名（用于“用户名 + 密码”）",
+          "photoprism_password": "密码（用于“用户名 + 密码”）"
+        }
+      },
+      "photoprism_select": {
+        "title": "PhotoPrism 来源",
+        "description": "可任意勾选相册、人物和收藏，它们会合并为一个幻灯片。每个列表都支持搜索和全选。全部留空则显示所有照片。高级：添加 PhotoPrism 搜索查询可同时包含其结果，示例请参阅 README。",
+        "data": {
+          "album_name": "名称",
+          "albums": "相册",
+          "people": "人物",
+          "favorites": "包含收藏",
+          "photoprism_filter": "额外的搜索查询（可选）",
+          "photoprism_image_size": "图像质量"
+        }
+      },
+      "icloud": {
+        "title": "iCloud 共享相簿",
+        "description": "粘贴 iCloud 共享相簿的公开链接（在“照片”中打开相簿，轻点共享图标，然后复制公共网站链接）。旧版 icloud.com/sharedalbum 链接和新版 photos.icloud.com/shared/album 链接均可使用。无需 Apple 账户或密码，链接本身即可授予访问权限。可以获取拍摄日期，但 Apple 不会在共享相簿中包含位置。",
+        "data": {
+          "album_name": "相册名称",
+          "icloud_url": "共享相册链接",
+          "icloud_image_size": "图像质量"
+        }
+      },
+      "synology": {
+        "title": "Synology Photos",
+        "description": "连接到 Synology NAS 上的 Photos 套件。请输入 DSM 在您网络中的地址（例如 http://192.168.1.10:5000 或 https://192.168.1.10:5001 ；不支持 QuickConnect 地址）以及一个账户。如果该账户启用了双重验证，还需输入一次当前的 6 位验证码；随后会保存受信任设备令牌，以后刷新时无需再输入验证码。选择“个人”可使用您自己的照片和相册（他人与您共享的相册也在这里）；如果您的 NAS 已启用共享空间，选择“共享空间”可显示共享图库中的所有照片。提示：建议使用 Photos 专用账户，而不是管理员账户。",
+        "data": {
+          "synology_url": "DSM 网址",
+          "synology_username": "用户名",
+          "synology_password": "密码",
+          "synology_space": "图库",
+          "otp_code": "双重验证码（仅在启用时填写）"
+        }
+      },
+      "synology_select": {
+        "title": "Synology 来源",
+        "description": "选择要显示的内容。可任意勾选收藏、相册、人物、地点、标签和主题，它们会合并为一个幻灯片。全部留空则显示此空间中的所有照片。",
+        "data": {
+          "album_name": "相册名称",
+          "favorites": "收藏",
+          "albums": "相册",
+          "people": "人物",
+          "places": "地点",
+          "tags": "标签",
+          "subjects": "主题",
+          "synology_image_size": "图像质量"
+        }
+      },
+      "synology_shared": {
+        "title": "Synology 共享空间",
+        "description": "此幻灯片会显示共享空间中的所有照片，无法按相册、人物或标签筛选。如需使用他人与您共享的相册，请关闭此窗口，然后重新添加集成并选择“个人”。",
+        "data": {
+          "album_name": "相册名称",
+          "synology_image_size": "图像质量"
+        }
+      },
+      "ugreen": {
+        "title": "UGREEN NAS (UGOS Photos)",
+        "description": "实验性：连接到 UGREEN NAS (UGOS Pro) 上的 Photos 应用。请输入 NAS 地址（包括端口，例如 https://192.168.1.10:9443 ）以及一个账户。此来源使用通过逆向工程获得的非公开 API，未来的 UGOS 更新可能导致其失效。",
+        "data": {
+          "ugreen_url": "NAS 网址",
+          "ugreen_username": "用户名",
+          "ugreen_password": "密码",
+          "ugreen_verify_ssl": "验证 SSL 证书"
+        }
+      },
+      "ugreen_select": {
+        "title": "UGREEN 相册",
+        "description": "选择要显示的 UGOS Photos 相册。",
+        "data": {
+          "ugreen_album_uuid": "相册"
+        }
+      },
+      "nextcloud": {
+        "title": "Nextcloud",
+        "description": "选择连接方式：Nextcloud 文件中需要登录的 WebDAV 文件夹，或 Nextcloud Photos 相册的公开共享链接。",
+        "data": {
+          "nextcloud_auth_mode": "连接类型"
+        }
+      },
+      "nextcloud_folder": {
+        "title": "Nextcloud 文件夹",
+        "description": "通过 WebDAV 连接到 Nextcloud 文件中的文件夹。请输入服务器地址（例如 http://192.168.1.10 ，或通过 HTTPS 访问的 Nextcloud 域名）、用户名和应用密码（在“设置 > 安全 > 设备与会话”中创建，而不是您的主登录密码）。请填写文件夹路径（例如 Photos/Family），或留空以使用整个文件根目录。启用“包含子文件夹”可同时显示子文件夹。",
+        "data": {
+          "album_name": "相册名称",
+          "nextcloud_url": "服务器网址",
+          "nextcloud_username": "用户名",
+          "nextcloud_password": "应用密码",
+          "nextcloud_folder": "文件夹路径（可选）",
+          "nextcloud_recursive": "包含子文件夹",
+          "nextcloud_image_size": "图像质量"
+        }
+      },
+      "ente": {
+        "title": "Ente Photos 公开相册",
+        "description": "粘贴 Ente 公开相册的链接，例如 {example_url}。请复制完整链接，包括 # 后面的部分；该部分是解密密钥，缺少它将无法读取相册。无需 Ente 账户或密码。除非您自行托管 Ente，否则请将 API 端点留空。",
+        "data": {
+          "album_name": "相册名称",
+          "ente_url": "相册共享链接",
+          "ente_image_size": "图像质量",
+          "ente_api_origin": "API 端点（仅限自行托管）"
+        }
+      },
+      "nextcloud_public": {
+        "title": "Nextcloud 公开相册链接",
+        "description": "粘贴 Nextcloud Photos 相册的公开共享链接（来自 Photos 应用的“共享”菜单）。无需登录，链接本身即可授予访问权限。",
+        "data": {
+          "album_name": "相册名称",
+          "nextcloud_url": "相册共享链接",
+          "nextcloud_image_size": "图像质量"
+        }
+      }
+    },
+    "error": {
+      "invalid_album_url": "这似乎不是 Google 相册的共享相册链接。",
+      "invalid_path": "路径为空或无效。",
+      "invalid_media_source": "这似乎不是媒体源 ID（应以 media-source:// 开头）。",
+      "immich_cannot_connect": "无法连接到 Immich。请检查网址和 API 密钥。",
+      "immich_invalid_auth": "Immich 拒绝了该 API 密钥。请检查它是否有效，以及其权限是否包含 server.about、album.read 和 person.read。",
+      "immich_no_content": "在此 Immich 服务器上未找到相册或已命名的人物。",
+      "immich_filter_required": "自定义搜索需要 JSON 过滤器。",
+      "immich_filter_invalid": "过滤器必须是有效的 JSON 对象。示例请参阅 README。",
+      "immich_people_required": "请为“人物”来源至少选择一个人物。",
+      "immich_albums_required": "请为“相册”来源至少选择一个相册。",
+      "photoprism_cannot_connect": "无法连接到 PhotoPrism。请检查网址和登录信息。",
+      "photoprism_token_required": "请输入应用密码，或切换到“用户名 + 密码”。",
+      "photoprism_user_required": "请输入用户名和密码，或切换到“应用密码”。",
+      "invalid_icloud_url": "这似乎不是 iCloud 共享相簿链接。",
+      "icloud_cannot_connect": "无法访问该相簿。请检查链接是否仍在公开共享。",
+      "synology_cannot_connect": "无法连接到 Synology。请检查网址、用户名和密码。",
+      "synology_quickconnect": "不支持 QuickConnect 地址。请输入 NAS 在您网络中的地址，例如 http://192.168.1.10:5000 或 https://192.168.1.10:5001 。",
+      "synology_url_scheme": "地址中需包含 http:// 或 https:// ，例如 http://192.168.1.10:5000 。",
+      "synology_otp_required": "此账户需要双重验证码。请输入当前的 6 位验证码以继续。",
+      "synology_shared_unavailable": "无法访问共享空间。请在 Synology Photos 中启用共享空间，并确保此账户有权访问，或改为选择“个人”。",
+      "nextcloud_cannot_connect": "无法连接到 Nextcloud。请检查网址、用户名、应用密码和文件夹路径。",
+      "invalid_nextcloud_url": "这似乎不是 Nextcloud Photos 公开相册链接。",
+      "nextcloud_public_cannot_connect": "无法连接到该 Nextcloud 相册。请检查链接是否仍然有效。",
+      "invalid_ente_url": "这似乎不是 Ente 公开相册链接。它应类似于 {example_url}，并包括 # 后面的部分。",
+      "ente_cannot_connect": "无法打开该 Ente 相册。链接可能已过期、已撤销或受密码保护。",
+      "ugreen_cannot_connect": "无法连接到 UGREEN NAS。请检查网址、用户名和密码。如果 NAS 使用自签名证书，请关闭“验证 SSL 证书”。",
+      "ugreen_no_albums": "在此 UGREEN NAS 上未找到相册。"
+    }
+  },
+  "options": {
+    "step": {
+      "google_metadata": {
+        "title": "Google 相册元数据与隐私",
+        "description": "照片描述、相机信息和曝光数据来自 Google 未公开说明的公共端点，无需登录 Google。结果会被缓存；即使缺少元数据，幻灯片仍可正常加载。\n\n读取原始照片的 GPS 是单独的选项，默认关闭。每张照片最多读取 256 KB。只有相册启用了位置共享时，Google 才会在共享的原始照片中包含 GPS；此时任何拥有相册链接的人都能看到精确的 GPS 位置。更改相册的位置共享设置后，请关闭并重新打开此选项以重新扫描。坐标会缓存在 Home Assistant 中，并显示在摄像头的属性里。不包括由 Google 添加或估算的位置。\n\n地名查询默认也是关闭的。它需要读取原始照片的 GPS，并会将坐标发送到公共的 OpenStreetMap Nominatim 服务。关闭原始照片 GPS 会隐藏坐标和地名，并停止这两种查询；但不会删除以前的历史记录或备份。",
+        "data": {
+          "google_metadata": "获取照片元数据（实验性）",
+          "google_location": "读取原始照片的 GPS（可选）",
+          "reverse_geocode": "通过 OpenStreetMap 查询 GPS 地名（可选）",
+          "hide_home_country": "对于您所在国家/地区的地点，隐藏国家/地区名称"
+        }
+      },
+      "init": {
+        "title": "位置与隐私选项",
+        "description": "反向地理编码会将照片 EXIF 中的 GPS 坐标发送到公共的 OpenStreetMap Nominatim 服务，以查询易读的地名。查询前坐标会四舍五入到约 100 米，并缓存在磁盘上。关闭此选项可让坐标完全保留在本地；无论是否开启，纬度和经度属性都可使用。",
+        "data": {
+          "reverse_geocode": "通过 OpenStreetMap 查询 EXIF GPS 坐标的地名",
+          "hide_home_country": "对于您所在国家/地区的地点，隐藏国家/地区名称"
+        }
+      },
+      "immich_select": {
+        "title": "Immich 来源",
+        "description": "更改此幻灯片显示的相册、人物和收藏。保存后幻灯片会重新加载；其实体、设置和隐藏的照片都会保留。",
+        "data": {
+          "album_name": "名称",
+          "albums": "相册",
+          "people": "人物",
+          "favorites": "包含收藏",
+          "immich_filter": "额外的搜索过滤器（JSON，可选）",
+          "immich_image_size": "图像质量",
+          "immich_include_videos": "包含视频（由 Album Slideshow 卡片播放）",
+          "immich_live_photos": "播放实况照片的动态效果（由 Album Slideshow 卡片播放）",
+          "reverse_geocode": "通过 OpenStreetMap 查询 EXIF GPS 位置",
+          "hide_home_country": "对于您所在国家/地区的地点，隐藏国家/地区名称",
+          "osm_place_names": "使用 OpenStreetMap 的地名代替 Immich 的地名"
+        }
+      },
+      "connection": {
+        "title": "Immich 连接",
+        "description": "已保存的 Immich 网址或 API 密钥已失效。请更新后继续。",
+        "data": {
+          "immich_url": "Immich 网址（例如 http://192.168.1.10:2283 ）",
+          "immich_api_key": "API 密钥"
+        }
+      },
+      "google_menu": {
+        "title": "Google 相册",
+        "menu_options": {
+          "google_albums": "共享相册",
+          "google_metadata": "照片元数据与隐私"
+        }
+      },
+      "google_albums": {
+        "title": "共享相册",
+        "description": "添加或移除 Google 相册的共享相册链接。所有相册中的照片会合并为一个幻灯片；同时出现在多个相册中的照片只显示一次。更改此列表时，设置和隐藏的照片都会保留。",
+        "data": {
+          "album_urls": "共享相册链接"
+        }
+      }
+    },
+    "error": {
+      "immich_cache_clear_failed": "无法清除先前照片来源的缓存。来源设置未更改。请重试。",
+      "immich_cannot_connect": "无法连接到 Immich。请检查网址和 API 密钥。",
+      "immich_invalid_auth": "Immich 拒绝了该 API 密钥。请检查它是否有效，以及其权限是否包含 server.about、album.read 和 person.read。",
+      "immich_filter_invalid": "过滤器必须是有效的 JSON 对象。示例请参阅 README。",
+      "invalid_album_url": "这似乎不是 Google 相册的共享相册链接。",
+      "google_cache_clear_failed": "无法清除先前相册中已保存的照片。相册列表未更改。请重试。"
+    }
+  },
+  "selector": {
+    "provider": {
+      "options": {
+        "google_shared": "Google 相册",
+        "local_folder": "本地文件夹",
+        "immich": "Immich（直连 API，完整元数据）",
+        "photoprism": "PhotoPrism（直连 API，完整元数据）",
+        "icloud": "iCloud 共享相簿",
+        "synology": "Synology Photos（直连 API，完整元数据）",
+        "nextcloud": "Nextcloud（WebDAV 文件夹或公开相册链接）",
+        "ente": "Ente Photos（公开相册链接）",
+        "ugreen": "UGREEN NAS（UGOS Photos，实验性）",
+        "media_source": "媒体源（任意来源，无元数据）"
+      }
+    },
+    "albums": {
+      "options": {
+        "all_albums": "选择所有相册"
+      }
+    },
+    "people": {
+      "options": {
+        "all_people": "选择所有人物"
+      }
+    },
+    "immich_image_size": {
+      "options": {
+        "preview": "预览",
+        "fullsize": "全尺寸",
+        "original": "原图"
+      }
+    },
+    "photoprism_auth_method": {
+      "options": {
+        "app_password": "应用密码（推荐）",
+        "user_password": "用户名 + 密码"
+      }
+    },
+    "photoprism_image_size": {
+      "options": {
+        "fit_1280": "预览 (1280px)",
+        "fit_1920": "全尺寸 (1920px)",
+        "fit_2560": "高细节 (2560px)"
+      }
+    },
+    "icloud_image_size": {
+      "options": {
+        "full": "全尺寸（最适合幻灯片）",
+        "preview": "预览（缩略图，最快）"
+      }
+    },
+    "synology_space": {
+      "options": {
+        "personal": "个人（您的照片和与您共享的相册）",
+        "shared": "共享空间（其中的所有照片）"
+      }
+    },
+    "synology_image_size": {
+      "options": {
+        "xl": "大（最适合幻灯片）",
+        "m": "中",
+        "sm": "小（缩略图，最快）"
+      }
+    },
+    "nextcloud_auth_mode": {
+      "options": {
+        "folder": "需要登录的 WebDAV 文件夹",
+        "public_link": "公开相册链接"
+      }
+    },
+    "nextcloud_image_size": {
+      "options": {
+        "preview": "预览（幻灯片最流畅）",
+        "original": "原图（完整质量，较慢）"
+      }
+    },
+    "ente_image_size": {
+      "options": {
+        "full": "完整质量（原始文件）",
+        "preview": "预览（更快，清晰度较低）"
+      }
+    }
+  }
+}
