@@ -15,6 +15,7 @@ from homeassistant.helpers import selector
 
 # Sentinel values for the "Select all" options in the multi-selects.
 _ALL_PEOPLE = "all_people"
+_ALL_PETS = "all_pets"
 _ALL_ALBUMS = "all_albums"
 
 from .google_albums import album_url_data, album_urls_from_data, parse_album_urls
@@ -240,20 +241,22 @@ def _redact_token(token: str | None) -> str:
 
 async def _fetch_immich_choices(
     client: Any,
-) -> tuple[dict[str, str], dict[str, str]]:
-    """Return id -> name maps of the albums and named people a key can see.
+) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+    """Return id -> name maps of the albums, named people and named pets.
 
     A key with limited permissions can read the server but not albums or
-    people; keep going with whatever it can see.
+    people; keep going with whatever it can see. Only Noodle Gallery has pets.
     """
-    albums: list[dict[str, Any]] = []
-    people: list[dict[str, Any]] = []
+    from . import immich as immich_api
+
+    found: dict[str, list[dict[str, Any]]] = {"albums": [], "people": [], "pets": []}
     for label, call in (
         ("albums", client.async_list_albums),
         ("people", client.async_list_people),
+        ("pets", client.async_list_pets),
     ):
         try:
-            result = await call()
+            found[label] = await call()
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning(
                 "Immich %s listing failed for %s: %s",
@@ -261,20 +264,19 @@ async def _fetch_immich_choices(
                 client.base_url,
                 _describe_error(err),
             )
-        else:
-            if label == "albums":
-                albums = result
-            else:
-                people = result
     album_map = {
-        a["id"]: (a.get("albumName") or a["id"]) for a in albums if a.get("id")
+        a["id"]: (a.get("albumName") or a["id"])
+        for a in found["albums"]
+        if a.get("id")
     }
-    people_map = {
-        p["id"]: p["name"]
-        for p in people
-        if p.get("id") and (p.get("name") or "").strip()
-    }
-    return album_map, people_map
+    people_map: dict[str, str] = {}
+    pets_map: dict[str, str] = {}
+    # Older Noodle Gallery versions list pets among the people.
+    for p in found["people"] + found["pets"]:
+        if p.get("id") and (p.get("name") or "").strip():
+            target = pets_map if immich_api.is_pet(p) else people_map
+            target[p["id"]] = p["name"]
+    return album_map, people_map, pets_map
 
 
 def _immich_validation_error(err: BaseException) -> str:
@@ -288,9 +290,10 @@ def _immich_validation_error(err: BaseException) -> str:
 def _immich_select_schema(
     albums: dict[str, str],
     people: dict[str, str],
+    pets: dict[str, str],
     defaults: dict[str, Any] | None = None,
 ) -> vol.Schema:
-    """Build the albums/people/favorites picker, optionally pre-filled."""
+    """Build the albums/people/pets/favorites picker, optionally pre-filled."""
     defaults = defaults or {}
 
     def _default(key: str, fallback: Any = vol.UNDEFINED) -> Any:
@@ -335,6 +338,24 @@ def _immich_select_schema(
                 )
             )
         )
+    if pets:
+        pet_options = [
+            selector.SelectOptionDict(value=_ALL_PETS, label="Select all pets")
+        ] + [
+            selector.SelectOptionDict(value=pid, label=name)
+            for pid, name in pets.items()
+        ]
+        fields[vol.Optional("pets", default=_default("pets"))] = (
+            selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=pet_options,
+                    multiple=True,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    custom_value=False,
+                    translation_key="pets",
+                )
+            )
+        )
     fields[vol.Optional("favorites", default=_default("favorites", False))] = (
         selector.BooleanSelector()
     )
@@ -374,6 +395,7 @@ def _parse_immich_select(
     user_input: dict[str, Any],
     albums: dict[str, str],
     people: dict[str, str],
+    pets: dict[str, str],
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Turn picker input into entry data fields; return ``(fields, errors)``."""
     errors: dict[str, str] = {}
@@ -394,6 +416,12 @@ def _parse_immich_select(
     else:
         chosen_people = [p for p in chosen_people if p in people]
 
+    chosen_pets = [p for p in user_input.get("pets", []) if p]
+    if _ALL_PETS in chosen_pets:
+        chosen_pets = list(pets.keys())
+    else:
+        chosen_pets = [p for p in chosen_pets if p in pets]
+
     if raw_filter:
         try:
             parsed = json.loads(raw_filter)
@@ -404,7 +432,8 @@ def _parse_immich_select(
 
     selection = {
         "albums": chosen_albums,
-        "people": chosen_people,
+        # A pet is a person to the API, so search and cropping need no extra case.
+        "people": chosen_people + chosen_pets,
         "favorites": favorites,
     }
     fields = {
@@ -449,9 +478,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         # Immich flow state carried between steps.
         self._immich_url: str | None = None
         self._immich_key: str | None = None
-        # id -> name maps for the Albums and People multi-selects.
+        # id -> name maps for the Albums, People and Pets multi-selects.
         self._immich_albums: dict[str, str] = {}
         self._immich_people: dict[str, str] = {}
+        self._immich_pets: dict[str, str] = {}
         # PhotoPrism flow state carried between steps.
         self._pp_url: str | None = None
         self._pp_auth_method: str | None = None
@@ -682,6 +712,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 (
                     self._immich_albums,
                     self._immich_people,
+                    self._immich_pets,
                 ) = await _fetch_immich_choices(client)
                 return await self.async_step_immich_select()
 
@@ -708,7 +739,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             fields, errors = _parse_immich_select(
-                user_input, self._immich_albums, self._immich_people
+                user_input, self._immich_albums, self._immich_people, self._immich_pets
             )
             if not errors:
                 name = fields[CONF_ALBUM_NAME]
@@ -732,7 +763,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="immich_select",
             data_schema=_immich_select_schema(
-                self._immich_albums, self._immich_people
+                self._immich_albums, self._immich_people, self._immich_pets
             ),
             errors=errors,
         )
@@ -1735,6 +1766,7 @@ class ImmichOptionsFlow(config_entries.OptionsFlow):
         super().__init__()
         self._albums: dict[str, str] = {}
         self._people: dict[str, str] = {}
+        self._pets: dict[str, str] = {}
         self._url: str | None = None
         self._key: str | None = None
 
@@ -1760,7 +1792,9 @@ class ImmichOptionsFlow(config_entries.OptionsFlow):
             )
         self._url = client.base_url
         self._key = data.get(CONF_IMMICH_API_KEY)
-        self._albums, self._people = await _fetch_immich_choices(client)
+        self._albums, self._people, self._pets = (
+            await _fetch_immich_choices(client)
+        )
         return await self.async_step_immich_select()
 
     async def async_step_connection(
@@ -1789,7 +1823,9 @@ class ImmichOptionsFlow(config_entries.OptionsFlow):
             else:
                 self._url = client.base_url
                 self._key = key
-                self._albums, self._people = await _fetch_immich_choices(client)
+                self._albums, self._people, self._pets = (
+                    await _fetch_immich_choices(client)
+                )
                 return await self.async_step_immich_select()
 
         schema = vol.Schema(
@@ -1814,12 +1850,14 @@ class ImmichOptionsFlow(config_entries.OptionsFlow):
         current = _immich_current_selection(entry.data)
         for album_id in current["albums"]:
             self._albums.setdefault(album_id, f"{album_id} (unavailable)")
-        for person_id in current["people"]:
+        current_pets = [p for p in current["people"] if p in self._pets]
+        current_people = [p for p in current["people"] if p not in self._pets]
+        for person_id in current_people:
             self._people.setdefault(person_id, f"{person_id} (unavailable)")
 
         if user_input is not None:
             fields, errors = _parse_immich_select(
-                user_input, self._albums, self._people
+                user_input, self._albums, self._people, self._pets
             )
             if not errors:
                 new_data = {
@@ -1872,7 +1910,8 @@ class ImmichOptionsFlow(config_entries.OptionsFlow):
         defaults = {
             CONF_ALBUM_NAME: entry.data.get(CONF_ALBUM_NAME) or entry.title,
             "albums": current["albums"],
-            "people": current["people"],
+            "people": current_people,
+            "pets": current_pets,
             "favorites": current["favorites"],
             CONF_IMMICH_IMAGE_SIZE: entry.data.get(
                 CONF_IMMICH_IMAGE_SIZE, DEFAULT_IMMICH_IMAGE_SIZE
@@ -1886,7 +1925,9 @@ class ImmichOptionsFlow(config_entries.OptionsFlow):
         }
         if entry.data.get(CONF_IMMICH_FILTER):
             defaults[CONF_IMMICH_FILTER] = entry.data[CONF_IMMICH_FILTER]
-        schema = _immich_select_schema(self._albums, self._people, defaults).extend({
+        schema = _immich_select_schema(
+            self._albums, self._people, self._pets, defaults
+        ).extend({
             vol.Required(CONF_REVERSE_GEOCODE, default=bool(entry.options.get(
                 CONF_REVERSE_GEOCODE, DEFAULT_REVERSE_GEOCODE,
             ))): bool,

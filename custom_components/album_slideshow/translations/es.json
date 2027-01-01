@@ -48,6 +48,7 @@
           "album_name": "Nombre",
           "albums": "Álbumes",
           "people": "Personas",
+          "pets": "Mascotas",
           "favorites": "Incluir favoritos",
           "immich_filter": "Filtro de búsqueda adicional (JSON, opcional)",
           "immich_image_size": "Calidad de imagen",
@@ -234,6 +235,7 @@
           "album_name": "Nombre",
           "albums": "Álbumes",
           "people": "Personas",
+          "pets": "Mascotas",
           "favorites": "Incluir favoritos",
           "immich_filter": "Filtro de búsqueda adicional (JSON, opcional)",
           "immich_image_size": "Calidad de imagen",
@@ -299,6 +301,11 @@
     "people": {
       "options": {
         "all_people": "Seleccionar todas las personas"
+      }
+    },
+    "pets": {
+      "options": {
+        "all_pets": "Seleccionar todas las mascotas"
       }
     },
     "immich_image_size": {

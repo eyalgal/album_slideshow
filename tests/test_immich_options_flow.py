@@ -40,6 +40,9 @@ class FakeClient:
     async def async_list_people(self):
         return [{"id": "p1", "name": "Anna"}, {"id": "p2", "name": ""}]
 
+    async def async_list_pets(self):
+        return []
+
 
 class FakeEntries:
     def __init__(self):

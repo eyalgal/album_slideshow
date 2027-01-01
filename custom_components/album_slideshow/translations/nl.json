@@ -48,6 +48,7 @@
           "album_name": "Naam",
           "albums": "Albums",
           "people": "Personen",
+          "pets": "Huisdieren",
           "favorites": "Inclusief favorieten",
           "immich_filter": "Extra zoekfilter (JSON, optioneel)",
           "immich_image_size": "Beeldkwaliteit",
@@ -234,6 +235,7 @@
           "album_name": "Naam",
           "albums": "Albums",
           "people": "Personen",
+          "pets": "Huisdieren",
           "favorites": "Inclusief favorieten",
           "immich_filter": "Extra zoekfilter (JSON, optioneel)",
           "immich_image_size": "Beeldkwaliteit",
@@ -299,6 +301,11 @@
     "people": {
       "options": {
         "all_people": "Alle personen selecteren"
+      }
+    },
+    "pets": {
+      "options": {
+        "all_pets": "Alle huisdieren selecteren"
       }
     },
     "immich_image_size": {

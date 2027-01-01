@@ -48,6 +48,7 @@
           "album_name": "名称",
           "albums": "相册",
           "people": "人物",
+          "pets": "宠物",
           "favorites": "包含收藏",
           "immich_filter": "额外的搜索过滤器（JSON，可选）",
           "immich_image_size": "图像质量",
@@ -234,6 +235,7 @@
           "album_name": "名称",
           "albums": "相册",
           "people": "人物",
+          "pets": "宠物",
           "favorites": "包含收藏",
           "immich_filter": "额外的搜索过滤器（JSON，可选）",
           "immich_image_size": "图像质量",
@@ -299,6 +301,11 @@
     "people": {
       "options": {
         "all_people": "选择所有人物"
+      }
+    },
+    "pets": {
+      "options": {
+        "all_pets": "选择所有宠物"
       }
     },
     "immich_image_size": {

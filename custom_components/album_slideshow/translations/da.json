@@ -48,6 +48,7 @@
           "album_name": "Navn",
           "albums": "Album",
           "people": "Personer",
+          "pets": "Kæledyr",
           "favorites": "Medtag favoritter",
           "immich_filter": "Ekstra søgefilter (JSON, valgfrit)",
           "immich_image_size": "Billedkvalitet",
@@ -234,6 +235,7 @@
           "album_name": "Navn",
           "albums": "Album",
           "people": "Personer",
+          "pets": "Kæledyr",
           "favorites": "Medtag favoritter",
           "immich_filter": "Ekstra søgefilter (JSON, valgfrit)",
           "immich_image_size": "Billedkvalitet",
@@ -299,6 +301,11 @@
     "people": {
       "options": {
         "all_people": "Vælg alle personer"
+      }
+    },
+    "pets": {
+      "options": {
+        "all_pets": "Vælg alle kæledyr"
       }
     },
     "immich_image_size": {
