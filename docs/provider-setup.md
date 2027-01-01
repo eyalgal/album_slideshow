@@ -35,7 +35,9 @@ integration first using the
 ## Google Photos
 
 1. Open a shared Google Photos album.
-2. Copy the shared link such as `https://photos.app.goo.gl/...`.
+2. Copy the shared link such as `https://photos.app.goo.gl/...`. The longer
+   `https://photos.google.com/share/...` link from your browser's address bar
+   works too.
 3. Add the integration.
 4. Paste the link.
 
@@ -79,8 +81,8 @@ automatically reread in this experimental build.
 The fields are camera attributes, with each paired photo's values also in
 `caption_frames`. See the [attribute reference](reference.md#camera-attributes).
 Disabling the option stops camera/description enrichment; the separate GPS
-option is independent. A HACS reinstall or
-update can replace a locally installed test build.
+option is independent. A reinstall or update from the Marketplace or HACS
+can replace a locally installed test build.
 
 ### Google Location and Privacy
 
@@ -123,9 +125,12 @@ Google Photos. No additional per-photo sensors are created.
 - Public shared albums only (link sharing must be enabled)
 - Up to 20,000 photos per album
 - Videos are skipped
+- Photos are downloaded at the size the slideshow shows them, set by **Max resolution** (up to 4K)
 - Internet connection required
-- Relies on Google's public web endpoints; if Google changes them, the integration falls back to a 300-photo limit until the scraper is updated
+- Home Assistant reads the album straight from Google. The shared link is not sent to any other service
+- Relies on Google's public web endpoints; if Google changes them, album refreshes fail until the integration is updated, and the slideshow keeps showing the cached list
 - The last successful album fetch is cached to disk; if a refresh fails or returns no photos, the slideshow keeps running with the cached list
+- At startup the slideshow begins with the cached list and loads the albums in the background, so large albums don't hold up Home Assistant's startup
 
 ## Immich
 
@@ -180,6 +185,15 @@ entry's **Configure** button to change its albums, people, favorites, search
 filter, name, or image quality. The reverse-geocoding privacy toggle and the
 home-country option remain available. Saving reloads that slideshow without
 changing its entry ID, entities, runtime settings, or hidden-photo list.
+
+**Use OpenStreetMap place names instead of Immich's** (off by default) shows
+OpenStreetMap's place name for every photo with GPS. Immich names a place
+after the nearest town in its own list, which near a town line can be the
+neighbouring town; OpenStreetMap follows town boundaries. It needs the
+reverse-geocoding toggle on, and the first pass looks up about one place a
+second (photos taken close together share a lookup). A photo OpenStreetMap
+can't name keeps Immich's name. Turning it off again re-reads your photos'
+details from Immich so its names come back.
 
 Saved albums and people that cannot currently be listed remain selected and
 are marked **unavailable**. They are not silently removed. Deselecting all
@@ -286,6 +300,7 @@ marker but do not gain face recognition.
 ### Immich Limits
 
 - Requires an Immich server reachable from Home Assistant and an API key
+- Up to 50,000 photos per selection; if there are more, the rest are left out and a warning is logged
 - Videos are skipped unless **Include videos** is on, and they play only in the Album Slideshow card
 - Home Assistant fetches and re-serves images, so the Immich server does not need to be reachable from the dashboard client (and the API key never leaves the server)
 - Location, description and faces are read per photo: just before it is shown, and for the rest of the library by a background pass
@@ -407,7 +422,7 @@ backend or the image decoder.
 - Apple's HTTP 330 partition redirects are accepted from either the JSON body
   or response headers, limited to one redirect to an Apple shared-streams host.
 
-To test: HACS > Album Slideshow > three-dot menu > **Redownload** > **v1.10.0** (or newer),
+To test, update to v1.10.0 or newer if you haven't already,
 then restart Home Assistant and retry the entry. If it still fails, share the
 new `Error querying iCloud album` or `iCloud validation failed` message after
 checking it for personal information. No album share link is needed for this
@@ -424,8 +439,10 @@ show everything in the **Shared Space**.
 
 1. Add the integration and choose **Synology Photos (direct API, full
    metadata)**.
-2. Enter your DSM address (e.g. `http://192.168.1.10:5000`, or your HTTPS /
-   QuickConnect URL) and an account username and password.
+2. Enter your DSM address on your network (e.g. `http://192.168.1.10:5000` or
+   `https://192.168.1.10:5001`) and an account username and password.
+   QuickConnect addresses aren't supported: they find your NAS for a web
+   browser, not for apps like this integration.
 3. Choose the **Personal** library (your photos, plus albums other users shared
    with you) or the **Shared Space** (all of its photos; it can't be narrowed
    down to albums, people or tags).

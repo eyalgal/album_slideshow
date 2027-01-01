@@ -125,11 +125,20 @@ class CacheUsageSensor(_BaseAlbumSensor):
         self._attr_name = "Image cache usage"
 
     @property
+    def _camera(self):
+        return self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {}).get("camera")
+
+    @property
     def native_value(self):
-        cam = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {}).get("camera")
+        cam = self._camera
         if cam is None:
             return None
         return cam.cache_usage_mb
+
+    @property
+    def extra_state_attributes(self):
+        cam = self._camera
+        return cam.cache_stats if cam is not None else None
 
 
 class EnrichmentProgressSensor(_BaseAlbumSensor):

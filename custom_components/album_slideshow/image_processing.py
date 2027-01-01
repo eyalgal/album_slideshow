@@ -5,7 +5,15 @@ import logging
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import (
+    Image,
+    ImageColor,
+    ImageDraw,
+    ImageEnhance,
+    ImageFilter,
+    ImageFont,
+    ImageOps,
+)
 
 from .coordinator import MediaItem
 
@@ -164,13 +172,14 @@ def render_image(
     width: int,
     height: int,
     hints: CropHints | None = None,
+    blur_brightness: float = 1.0,
 ) -> Image.Image:
     """Render img into a (width x height) canvas using the given fill mode."""
     hints = hints or CropHints()
     if fill_mode == FILL_CONTAIN:
         return _resize_contain(img, width, height, hints=hints)
     if fill_mode == FILL_BLUR:
-        return _blur_fill(img, width, height, hints=hints)
+        return _blur_fill(img, width, height, hints=hints, brightness=blur_brightness)
     return _resize_cover(img, width, height, hints)
 
 
@@ -186,6 +195,7 @@ def pair_images(
     transparent_divider: bool,
     hints1: CropHints | None = None,
     hints2: CropHints | None = None,
+    blur_brightness: float = 1.0,
 ) -> Image.Image:
     canvas_mode = "RGBA" if transparent_divider else "RGB"
     canvas = Image.new(canvas_mode, (target_w, target_h), divider_fill)
@@ -193,8 +203,8 @@ def pair_images(
     if portrait_canvas:
         top_h = max(1, (target_h - divider) // 2)
         bottom_h = max(1, target_h - divider - top_h)
-        top_img = render_image(img1, fill_mode, target_w, top_h, hints1)
-        bottom_img = render_image(img2, fill_mode, target_w, bottom_h, hints2)
+        top_img = render_image(img1, fill_mode, target_w, top_h, hints1, blur_brightness)
+        bottom_img = render_image(img2, fill_mode, target_w, bottom_h, hints2, blur_brightness)
         canvas.paste(top_img.convert(canvas_mode), (0, 0))
         canvas.paste(bottom_img.convert(canvas_mode), (0, top_h + divider))
         safe_close(top_img)
@@ -203,8 +213,8 @@ def pair_images(
 
     left_w = max(1, (target_w - divider) // 2)
     right_w = max(1, target_w - divider - left_w)
-    left_img = render_image(img1, fill_mode, left_w, target_h, hints1)
-    right_img = render_image(img2, fill_mode, right_w, target_h, hints2)
+    left_img = render_image(img1, fill_mode, left_w, target_h, hints1, blur_brightness)
+    right_img = render_image(img2, fill_mode, right_w, target_h, hints2, blur_brightness)
     canvas.paste(left_img.convert(canvas_mode), (0, 0))
     canvas.paste(right_img.convert(canvas_mode), (left_w + divider, 0))
     safe_close(left_img)
@@ -218,6 +228,7 @@ def render_pair_photo(
     portrait_canvas: bool,
     divider: int,
     fill_mode: str,
+    blur_brightness: float = 1.0,
 ) -> bytes:
     """Render one safe photo from an already composed pair without source I/O."""
     if photo_position not in (0, 1):
@@ -234,7 +245,7 @@ def render_pair_photo(
             raise ValueError("Paired photo is outside the rendered canvas")
         box = (0, start, width, end) if portrait_canvas else (start, 0, end, height)
         with paired.crop(box) as photo:
-            with render_image(photo, fill_mode, width, height) as rendered:
+            with render_image(photo, fill_mode, width, height, None, blur_brightness) as rendered:
                 return encode_image(rendered)
 
 
@@ -594,8 +605,13 @@ def _blur_fill(
     target_w: int,
     target_h: int,
     hints: CropHints | None = None,
+    brightness: float = 1.0,
 ) -> Image.Image:
     bg = _resize_cover(img, target_w, target_h).filter(ImageFilter.GaussianBlur(radius=24))
+    if brightness < 1:
+        dimmed = ImageEnhance.Brightness(bg).enhance(max(0.0, brightness))
+        safe_close(bg)
+        bg = dimmed
     src_w, src_h = img.size
     if src_w <= 0 or src_h <= 0:
         return bg

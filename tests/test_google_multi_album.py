@@ -188,6 +188,56 @@ def test_after_a_restart_a_failing_album_is_served_from_the_disk_cache():
     assert [p.source_id for p in data["items"]] == ["new-a", "cached-b"]
 
 
+def test_startup_checks_google_albums_and_seeds_only_reachable_cached_photos(monkeypatch):
+    coord = _coordinator([A, B], cached={
+        "title": "Cached title",
+        "items": [_photo("cached-a", A), _photo("cached-b", B)],
+    })
+    monkeypatch.setattr(coordinator_module, "async_get_clientsession", lambda _hass: object())
+    calls = []
+    all_started = asyncio.Event()
+
+    async def check(_session, url):
+        calls.append(url)
+        if len(calls) == 2:
+            all_started.set()
+        await asyncio.wait_for(all_started.wait(), timeout=0.5)
+        if url == B:
+            raise OSError("offline")
+        return object()
+
+    monkeypatch.setattr(google_scraper, "fetch_metadata_keys", check)
+    seeded = []
+    coord.async_set_updated_data = seeded.append
+
+    assert asyncio.run(coord.async_prepare_startup())
+    assert calls == [A, B]
+    assert [item.source_id for item in seeded[0]["items"]] == ["cached-a"]
+
+
+def test_startup_preflight_allows_a_new_album_entry_without_a_cache(monkeypatch):
+    coord = _coordinator([A], cached=None)
+    monkeypatch.setattr(coordinator_module, "async_get_clientsession", lambda _hass: object())
+    monkeypatch.setattr(google_scraper, "fetch_metadata_keys", AsyncMock(return_value=object()))
+    seeded = []
+    coord.async_set_updated_data = seeded.append
+
+    assert asyncio.run(coord.async_prepare_startup())
+    assert seeded[0]["items"] == []
+    assert seeded[0]["title"] == coord.entry.title
+
+
+def test_startup_preflight_fails_when_no_google_album_is_reachable(monkeypatch):
+    coord = _coordinator([A, B])
+    monkeypatch.setattr(coordinator_module, "async_get_clientsession", lambda _hass: object())
+    monkeypatch.setattr(
+        google_scraper, "fetch_metadata_keys", AsyncMock(side_effect=OSError("offline"))
+    )
+
+    with pytest.raises(UpdateFailed, match="None of the Google shared albums"):
+        asyncio.run(coord.async_prepare_startup())
+
+
 def test_all_albums_failing_raises_so_the_cache_fallback_runs():
     coord = _coordinator([A, B])
     coord._fetch_google_album, _ = _albums(**{A: UpdateFailed("x"), B: UpdateFailed("y")})
@@ -296,12 +346,49 @@ def test_links_typed_into_one_field_are_split(monkeypatch, value):
     assert result["data"][CONF_ALBUM_URLS] == [A, B]
 
 
-@pytest.mark.parametrize("links", [[], ["not a link"], [A, "https://example.com/album"]])
+@pytest.mark.parametrize("links", [
+    [], ["not a link"], [A, "https://example.com/album"],
+    [f"{A} https://example.com/album"],
+    ["https://photos.google.com/album/AF1QipAAAA"],  # a private album
+    ["https://photos.google.com/share/AF1QipAAAA"],  # no key
+])
 def test_setup_rejects_anything_that_is_not_a_shared_album_link(monkeypatch, links):
     flow = _config_flow(monkeypatch)
     result = asyncio.run(flow.async_step_google_shared({CONF_ALBUM_NAME: "Frame", CONF_ALBUM_URL: links}))
     assert result["type"] == "form"
     assert result["errors"] == {CONF_ALBUM_URL: "invalid_album_url"}
+
+
+@pytest.mark.parametrize("pasted", [
+    f"\u2068{A}\u2069",  # direction marks, added by some apps when copying
+    f"\u200e{A}",
+    f"\u200b{A}\ufeff",
+    "photos.app.goo.gl/AAAA",
+    "HTTPS://Photos.App.Goo.Gl/AAAA",
+    f"<{A}>",
+    f"Check out this album: {A}",
+])
+def test_setup_cleans_up_a_pasted_link(monkeypatch, pasted):
+    flow = _config_flow(monkeypatch)
+    result = asyncio.run(flow.async_step_google_shared({CONF_ALBUM_NAME: "Frame", CONF_ALBUM_URL: [pasted]}))
+    assert result["data"][CONF_ALBUM_URL] == A
+
+
+@pytest.mark.parametrize("pasted", [
+    "https://photos.google.com/share/AF1QipAAAA?key=KEY1",
+    "https://photos.google.com/u/1/share/AF1QipAAAA?key=KEY1&pli=1",
+])
+def test_setup_accepts_the_full_share_link(monkeypatch, pasted):
+    flow = _config_flow(monkeypatch)
+    result = asyncio.run(flow.async_step_google_shared({CONF_ALBUM_NAME: "Frame", CONF_ALBUM_URL: [pasted]}))
+    assert result["data"][CONF_ALBUM_URL] == "https://photos.google.com/share/AF1QipAAAA?key=KEY1"
+
+
+@pytest.mark.parametrize("link", [f"{A}/", "http://photos.app.goo.gl/AAAA", f"{A}?usp=sharing"])
+def test_links_that_always_passed_are_stored_as_typed(monkeypatch, link):
+    flow = _config_flow(monkeypatch)
+    result = asyncio.run(flow.async_step_google_shared({CONF_ALBUM_NAME: "Frame", CONF_ALBUM_URL: [link]}))
+    assert result["data"][CONF_ALBUM_URL] == link
 
 
 # -- options: edit the albums of an existing entry --------------------------
@@ -373,6 +460,13 @@ def test_album_editor_rejects_bad_links(monkeypatch):
     assert result["errors"] == {CONF_ALBUM_URLS: "invalid_album_url"}
     assert flow.hass.config_entries.updates == []
     assert cleared == []
+
+
+def test_album_editor_cleans_up_a_pasted_link(monkeypatch):
+    flow, _ = _options_flow(monkeypatch, _base_data())
+    asyncio.run(flow.async_step_google_albums({CONF_ALBUM_URLS: [A, f"\u2068{B}\u2069"]}))
+    (update,) = flow.hass.config_entries.updates
+    assert update["data"][CONF_ALBUM_URLS] == [A, B]
 
 
 def test_new_strings_match_in_both_translation_files():

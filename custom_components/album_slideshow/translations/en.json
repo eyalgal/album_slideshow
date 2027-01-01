@@ -89,7 +89,7 @@
       },
       "synology": {
         "title": "Synology Photos",
-        "description": "Connect to the Photos package on your Synology NAS. Enter the DSM address (e.g. http://192.168.1.10:5000 or your HTTPS/QuickConnect URL) and an account. If the account has two-factor authentication, also enter a current 6-digit code once; a trusted-device token is then stored so future refreshes do not need a code. Choose Personal for your own photos and albums (this is also where albums shared with you appear); choose Shared Space to show all photos in the shared team library, if your NAS has it enabled. Tip: use a dedicated Photos account rather than an admin login.",
+        "description": "Connect to the Photos package on your Synology NAS. Enter the DSM address on your network (e.g. http://192.168.1.10:5000 or https://192.168.1.10:5001; QuickConnect addresses are not supported) and an account. If the account has two-factor authentication, also enter a current 6-digit code once; a trusted-device token is then stored so future refreshes do not need a code. Choose Personal for your own photos and albums (this is also where albums shared with you appear); choose Shared Space to show all photos in the shared team library, if your NAS has it enabled. Tip: use a dedicated Photos account rather than an admin login.",
         "data": {
           "synology_url": "DSM URL",
           "synology_username": "Username",
@@ -194,6 +194,8 @@
       "invalid_icloud_url": "That does not look like an iCloud Shared Album link.",
       "icloud_cannot_connect": "Could not reach that album. Check the link is a current public share.",
       "synology_cannot_connect": "Could not connect to Synology. Check the URL, username and password.",
+      "synology_quickconnect": "QuickConnect addresses are not supported. Enter the NAS address on your network, for example http://192.168.1.10:5000 or https://192.168.1.10:5001.",
+      "synology_url_scheme": "Include http:// or https:// in the address, for example http://192.168.1.10:5000.",
       "synology_otp_required": "This account needs a two-factor code. Enter a current 6-digit code to continue.",
       "synology_shared_unavailable": "Could not access the Shared Space. Enable Shared Space in Synology Photos and make sure this account has access to it, or choose Personal instead.",
       "nextcloud_cannot_connect": "Could not connect to Nextcloud. Check the URL, username, app password and folder path.",
@@ -238,7 +240,8 @@
           "immich_include_videos": "Include videos (played by the Album Slideshow card)",
           "immich_live_photos": "Play Live Photo motion (played by the Album Slideshow card)",
           "reverse_geocode": "Look up EXIF GPS locations via OpenStreetMap",
-          "hide_home_country": "Hide the country for places in your home country"
+          "hide_home_country": "Hide the country for places in your home country",
+          "osm_place_names": "Use OpenStreetMap place names instead of Immich's"
         }
       },
       "connection": {
@@ -271,6 +274,89 @@
       "immich_filter_invalid": "The filter must be a valid JSON object. See the README for examples.",
       "invalid_album_url": "That does not look like a Google Photos shared album link.",
       "google_cache_clear_failed": "Could not clear the saved photos from the previous albums. The album list was not changed. Please try again."
+    }
+  },
+  "selector": {
+    "provider": {
+      "options": {
+        "google_shared": "Google Photos",
+        "local_folder": "Local Folder",
+        "immich": "Immich (direct API, full metadata)",
+        "photoprism": "PhotoPrism (direct API, full metadata)",
+        "icloud": "iCloud Shared Album",
+        "synology": "Synology Photos (direct API, full metadata)",
+        "nextcloud": "Nextcloud (WebDAV folder or public album link)",
+        "ente": "Ente Photos (public album link)",
+        "ugreen": "UGREEN NAS (UGOS Photos, experimental)",
+        "media_source": "Media Source (any source, no metadata)"
+      }
+    },
+    "albums": {
+      "options": {
+        "all_albums": "Select all albums"
+      }
+    },
+    "people": {
+      "options": {
+        "all_people": "Select all people"
+      }
+    },
+    "immich_image_size": {
+      "options": {
+        "preview": "Preview",
+        "fullsize": "Full size",
+        "original": "Original"
+      }
+    },
+    "photoprism_auth_method": {
+      "options": {
+        "app_password": "App password (recommended)",
+        "user_password": "Username + password"
+      }
+    },
+    "photoprism_image_size": {
+      "options": {
+        "fit_1280": "Preview (1280px)",
+        "fit_1920": "Full size (1920px)",
+        "fit_2560": "High detail (2560px)"
+      }
+    },
+    "icloud_image_size": {
+      "options": {
+        "full": "Full size (best for slideshow)",
+        "preview": "Preview (thumbnail, fastest)"
+      }
+    },
+    "synology_space": {
+      "options": {
+        "personal": "Personal (My Photos and albums shared with you)",
+        "shared": "Shared Space (all of its photos)"
+      }
+    },
+    "synology_image_size": {
+      "options": {
+        "xl": "Large (best for slideshow)",
+        "m": "Medium",
+        "sm": "Small (thumbnail, fastest)"
+      }
+    },
+    "nextcloud_auth_mode": {
+      "options": {
+        "folder": "Authenticated WebDAV folder",
+        "public_link": "Public album link"
+      }
+    },
+    "nextcloud_image_size": {
+      "options": {
+        "preview": "Preview (smoothest slideshow)",
+        "original": "Original (full quality, slower)"
+      }
+    },
+    "ente_image_size": {
+      "options": {
+        "full": "Full quality (original file)",
+        "preview": "Preview (faster, softer)"
+      }
     }
   }
 }

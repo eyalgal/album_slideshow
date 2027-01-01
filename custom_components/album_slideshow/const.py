@@ -79,6 +79,11 @@ DEFAULT_REVERSE_GEOCODE = True
 # Assistant's configured country.
 CONF_HIDE_HOME_COUNTRY = "hide_home_country"
 DEFAULT_HIDE_HOME_COUNTRY = False
+# Immich option: replace the service's own place names with OpenStreetMap's,
+# which follow town boundaries (Immich names the nearest town in its list).
+# Only applies while reverse geocoding is on.
+CONF_OSM_PLACE_NAMES = "osm_place_names"
+DEFAULT_OSM_PLACE_NAMES = False
 
 PROVIDER_GOOGLE_SHARED = "google_shared"
 PROVIDER_LOCAL_FOLDER = "local_folder"
@@ -339,9 +344,12 @@ MISSING_DATE_OPTIONS = [
 DEFAULT_MISSING_DATE_MODE = MISSING_DATE_USE_UPLOADED
 
 DEFAULT_SLIDE_INTERVAL = 60
+MAX_SLIDE_INTERVAL = 86400
 DEFAULT_REFRESH_HOURS = 24
 DEFAULT_FILL_MODE = FILL_BLUR
 DEFAULT_VIDEO_FILL_MODE = VIDEO_FILL_SAME
+# Brightness (%) of the blurred background in Blur fill mode.
+DEFAULT_BLUR_BRIGHTNESS = 100
 DEFAULT_ORIENTATION_MISMATCH_MODE = ORIENTATION_MISMATCH_PAIR
 DEFAULT_ORDER_MODE = ORDER_RANDOM
 DEFAULT_SHUFFLE_AGE_BIAS = 0
@@ -355,6 +363,14 @@ DEFAULT_PAIR_DIVIDER_COLOR = "#FFFFFF"
 # search; a positive value switches to a shuffled search that excludes the
 # cooldown zone around the current index.
 DEFAULT_PAIR_MIN_GAP_PERCENT = 0
+# How a paired slide's second photo is chosen. ``default`` keeps the search
+# above; ``same_day_other_years`` first looks for a photo taken on the same
+# calendar day in another year, falling back to the search above when there
+# is none.
+PAIR_PARTNER_DEFAULT = "default"
+PAIR_PARTNER_SAME_DAY = "same_day_other_years"
+PAIR_PARTNER_OPTIONS = [PAIR_PARTNER_DEFAULT, PAIR_PARTNER_SAME_DAY]
+DEFAULT_PAIR_PARTNER = PAIR_PARTNER_DEFAULT
 DEFAULT_RECURSIVE = True
 # Per-album download cache. Multiple albums add up: 4 × 150 MB = 600 MB
 # of just-in-case downloaded JPEGs. 75 MB caches roughly 10-20 photos
@@ -390,8 +406,6 @@ MAX_RESOLUTION_SHORT_EDGE: dict[str, int | None] = {
     "4K (2160p)": 2160,
     "original": None,
 }
-
-PUBLICALBUM_ENDPOINT = "https://www.publicalbum.org/api/v2/webapp/embed-player/jsonrpc"
 
 SERVICE_NEXT_SLIDE = "next_slide"
 SERVICE_PREVIOUS_SLIDE = "previous_slide"

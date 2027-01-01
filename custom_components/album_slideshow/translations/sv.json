@@ -1,0 +1,362 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Lägg till bildspel",
+        "description": "Välj en källa för bildspelet.",
+        "data": {
+          "provider": "Källa"
+        }
+      },
+      "google_shared": {
+        "title": "Google Foto",
+        "description": "Klistra in en länk till ett delat album i Google Foto. Om du vill samla flera delade album i ett bildspel lägger du till varje länk för sig med knappen Lägg till.",
+        "data": {
+          "album_name": "Albumnamn",
+          "album_url": "Länk till delat album"
+        }
+      },
+      "local_folder": {
+        "title": "Lokal mapp",
+        "description": "Välj en mappsökväg i Home Assistants filsystem. Använd /local/... (motsvarar /config/www/...) eller /media/local/... för mediemappar från en NAS. Se README för mer information.",
+        "data": {
+          "album_name": "Albumnamn",
+          "local_path": "Mappsökväg",
+          "recursive": "Inkludera undermappar"
+        }
+      },
+      "media_source": {
+        "title": "Mediekälla",
+        "description": "Klistra in innehålls-id:t för en mediekälla som pekar på en mapp, till exempel media-source://immich/SERVER_ID|people eller media-source://media_source/local/Albums. Öppna mappen i Home Assistants mediebläddrare och kopiera dess media-source://-id. Obs! Foton från mediekällor saknar EXIF-data, så datum, GPS och beskrivning är inte tillgängliga.",
+        "data": {
+          "album_name": "Albumnamn",
+          "media_content_id": "Mediekällans id (media-source://...)"
+        }
+      },
+      "immich": {
+        "title": "Immich",
+        "description": "Anslut direkt till din Immich-server för att få alla fotons metadata (datum, plats, beskrivning). Skapa en API-nyckel i Immich under Kontoinställningar > API-nycklar.",
+        "data": {
+          "immich_url": "Immich-URL (t.ex. http://192.168.1.10:2283)",
+          "immich_api_key": "API-nyckel"
+        }
+      },
+      "immich_select": {
+        "title": "Immich-källa",
+        "description": "Markera valfri blandning av album, personer och favoriter; de samlas i ett bildspel. I varje lista kan du söka eller markera alla. Lämna allt tomt för att visa alla foton. Avancerat: lägg till ett sökfilter för Immich (JSON) för att även ta med de resultaten; exempel finns i README.",
+        "data": {
+          "album_name": "Namn",
+          "albums": "Album",
+          "people": "Personer",
+          "favorites": "Inkludera favoriter",
+          "immich_filter": "Extra sökfilter (JSON, valfritt)",
+          "immich_image_size": "Bildkvalitet",
+          "immich_include_videos": "Inkludera videor (spelas upp av Album Slideshow-kortet)",
+          "immich_live_photos": "Spela rörelsen i Live Photos (spelas upp av Album Slideshow-kortet)"
+        }
+      },
+      "photoprism": {
+        "title": "PhotoPrism",
+        "description": "Anslut direkt till din PhotoPrism-server för att få alla fotons metadata (datum, plats, beskrivning). Använd ett applösenord (Inställningar > Konto > Appar och enheter) eller ditt användarnamn och lösenord. Lösenordet stannar på servern och når aldrig webbläsaren.",
+        "data": {
+          "photoprism_url": "PhotoPrism-URL (t.ex. http://192.168.1.10:2342)",
+          "photoprism_auth_method": "Autentisering",
+          "photoprism_token": "Applösenord (för Applösenord)",
+          "photoprism_username": "Användarnamn (för Användarnamn + lösenord)",
+          "photoprism_password": "Lösenord (för Användarnamn + lösenord)"
+        }
+      },
+      "photoprism_select": {
+        "title": "PhotoPrism-källa",
+        "description": "Markera valfri blandning av album, personer och favoriter; de samlas i ett bildspel. I varje lista kan du söka eller markera alla. Lämna allt tomt för att visa alla foton. Avancerat: lägg till en PhotoPrism-sökning för att även ta med de resultaten; exempel finns i README.",
+        "data": {
+          "album_name": "Namn",
+          "albums": "Album",
+          "people": "Personer",
+          "favorites": "Inkludera favoriter",
+          "photoprism_filter": "Extra sökning (valfritt)",
+          "photoprism_image_size": "Bildkvalitet"
+        }
+      },
+      "icloud": {
+        "title": "Delat iCloud-album",
+        "description": "Klistra in den offentliga länken till ett delat iCloud-album (öppna albumet i Bilder, tryck på delningssymbolen och kopiera länken till den offentliga webbplatsen). Både de äldre länkarna (icloud.com/sharedalbum) och de nyare (photos.icloud.com/shared/album) fungerar. Du behöver varken Apple-id eller lösenord; själva länken ger åtkomst. Fotodatumet följer med, men Apple tar inte med plats i delade album.",
+        "data": {
+          "album_name": "Albumnamn",
+          "icloud_url": "Länk till delat album",
+          "icloud_image_size": "Bildkvalitet"
+        }
+      },
+      "synology": {
+        "title": "Synology Photos",
+        "description": "Anslut till Photos-paketet på din Synology-NAS. Ange DSM-adressen i ditt nätverk (t.ex. http://192.168.1.10:5000 eller https://192.168.1.10:5001; QuickConnect-adresser stöds inte) och ett konto. Om kontot har tvåfaktorsautentisering anger du även en aktuell 6-siffrig kod en gång; därefter sparas en token för en betrodd enhet så att senare uppdateringar inte kräver någon kod. Välj Personligt för dina egna foton och album (här visas även album som delats med dig) eller Delat utrymme för att visa alla foton i det gemensamma biblioteket, om det är aktiverat på din NAS. Tips: använd ett särskilt Photos-konto i stället för ett administratörskonto.",
+        "data": {
+          "synology_url": "DSM-URL",
+          "synology_username": "Användarnamn",
+          "synology_password": "Lösenord",
+          "synology_space": "Bibliotek",
+          "otp_code": "Tvåfaktorskod (endast om aktiverat)"
+        }
+      },
+      "synology_select": {
+        "title": "Synology-källa",
+        "description": "Välj vad som ska visas. Markera valfri blandning av favoriter, album, personer, platser, taggar och ämnen; de samlas i ett bildspel. Lämna allt tomt för att visa alla foton i det här utrymmet.",
+        "data": {
+          "album_name": "Albumnamn",
+          "favorites": "Favoriter",
+          "albums": "Album",
+          "people": "Personer",
+          "places": "Platser",
+          "tags": "Taggar",
+          "subjects": "Ämnen",
+          "synology_image_size": "Bildkvalitet"
+        }
+      },
+      "synology_shared": {
+        "title": "Synology Delat utrymme",
+        "description": "Det här bildspelet visar alla foton i Delat utrymme och kan inte begränsas till album, personer eller taggar. För album som någon har delat med dig stänger du det här fönstret och lägger till integrationen igen med Personligt.",
+        "data": {
+          "album_name": "Albumnamn",
+          "synology_image_size": "Bildkvalitet"
+        }
+      },
+      "ugreen": {
+        "title": "UGREEN NAS (UGOS Photos)",
+        "description": "Experimentellt: anslut till appen Photos på en UGREEN-NAS (UGOS Pro). Ange NAS-adressen med port (t.ex. https://192.168.1.10:9443) och ett konto. Den här källan använder ett odokumenterat API som tagits fram genom reverse engineering och kan sluta fungera efter framtida UGOS-uppdateringar.",
+        "data": {
+          "ugreen_url": "NAS-URL",
+          "ugreen_username": "Användarnamn",
+          "ugreen_password": "Lösenord",
+          "ugreen_verify_ssl": "Kontrollera SSL-certifikat"
+        }
+      },
+      "ugreen_select": {
+        "title": "UGREEN-album",
+        "description": "Välj det album i UGOS Photos som ska visas.",
+        "data": {
+          "ugreen_album_uuid": "Album"
+        }
+      },
+      "nextcloud": {
+        "title": "Nextcloud",
+        "description": "Välj hur du vill ansluta: en WebDAV-mapp med inloggning i dina Nextcloud-filer eller en offentlig delningslänk till ett album i Nextcloud Photos.",
+        "data": {
+          "nextcloud_auth_mode": "Anslutningstyp"
+        }
+      },
+      "nextcloud_folder": {
+        "title": "Nextcloud-mapp",
+        "description": "Anslut till en mapp i dina Nextcloud-filer via WebDAV. Ange serveradressen (t.ex. http://192.168.1.10 eller din Nextcloud-domän via HTTPS), ditt användarnamn och ett applösenord (skapa ett under Inställningar > Säkerhet > Enheter och sessioner; inte ditt vanliga lösenord). Ange en mappsökväg (t.ex. Photos/Family) eller lämna den tom för att använda filernas rotmapp. Slå på Inkludera undermappar för att även visa undermappar.",
+        "data": {
+          "album_name": "Albumnamn",
+          "nextcloud_url": "Server-URL",
+          "nextcloud_username": "Användarnamn",
+          "nextcloud_password": "Applösenord",
+          "nextcloud_folder": "Mappsökväg (valfritt)",
+          "nextcloud_recursive": "Inkludera undermappar",
+          "nextcloud_image_size": "Bildkvalitet"
+        }
+      },
+      "ente": {
+        "title": "Offentligt Ente Photos-album",
+        "description": "Klistra in en länk till ett offentligt Ente-album, till exempel {example_url}. Kopiera hela länken, även delen efter #; den är dekrypteringsnyckeln och utan den kan albumet inte läsas. Du behöver varken Ente-konto eller lösenord. Lämna API-slutpunkten tom om du inte driver Ente själv.",
+        "data": {
+          "album_name": "Albumnamn",
+          "ente_url": "Delningslänk till albumet",
+          "ente_image_size": "Bildkvalitet",
+          "ente_api_origin": "API-slutpunkt (endast egen server)"
+        }
+      },
+      "nextcloud_public": {
+        "title": "Offentlig albumlänk från Nextcloud",
+        "description": "Klistra in en offentlig delningslänk till ett album i Nextcloud Photos (från menyn Dela i appen Photos). Du behöver inte logga in; själva länken ger åtkomst.",
+        "data": {
+          "album_name": "Albumnamn",
+          "nextcloud_url": "Delningslänk till albumet",
+          "nextcloud_image_size": "Bildkvalitet"
+        }
+      }
+    },
+    "error": {
+      "invalid_album_url": "Det ser inte ut som en länk till ett delat album i Google Foto.",
+      "invalid_path": "Sökvägen är tom eller ogiltig.",
+      "invalid_media_source": "Det ser inte ut som ett id för en mediekälla (det ska börja med media-source://).",
+      "immich_cannot_connect": "Det gick inte att ansluta till Immich. Kontrollera URL och API-nyckel.",
+      "immich_invalid_auth": "Immich avvisade API-nyckeln. Kontrollera att den är giltig och att dess behörigheter omfattar server.about, album.read och person.read.",
+      "immich_no_content": "Inga album eller namngivna personer hittades på den här Immich-servern.",
+      "immich_filter_required": "Anpassad sökning kräver ett JSON-filter.",
+      "immich_filter_invalid": "Filtret måste vara ett giltigt JSON-objekt. Exempel finns i README.",
+      "immich_people_required": "Välj minst en person för källan Personer.",
+      "immich_albums_required": "Välj minst ett album för källan Album.",
+      "photoprism_cannot_connect": "Det gick inte att ansluta till PhotoPrism. Kontrollera URL och inloggningsuppgifter.",
+      "photoprism_token_required": "Ange ett applösenord eller byt till Användarnamn + lösenord.",
+      "photoprism_user_required": "Ange både användarnamn och lösenord eller byt till Applösenord.",
+      "invalid_icloud_url": "Det ser inte ut som en länk till ett delat iCloud-album.",
+      "icloud_cannot_connect": "Det gick inte att nå albumet. Kontrollera att länken fortfarande delas offentligt.",
+      "synology_cannot_connect": "Det gick inte att ansluta till Synology. Kontrollera URL, användarnamn och lösenord.",
+      "synology_quickconnect": "QuickConnect-adresser stöds inte. Ange NAS-adressen i ditt nätverk, till exempel http://192.168.1.10:5000 eller https://192.168.1.10:5001.",
+      "synology_url_scheme": "Ta med http:// eller https:// i adressen, till exempel http://192.168.1.10:5000.",
+      "synology_otp_required": "Det här kontot kräver en tvåfaktorskod. Ange en aktuell 6-siffrig kod för att fortsätta.",
+      "synology_shared_unavailable": "Det gick inte att komma åt Delat utrymme. Aktivera Delat utrymme i Synology Photos och se till att kontot har åtkomst till det, eller välj Personligt i stället.",
+      "nextcloud_cannot_connect": "Det gick inte att ansluta till Nextcloud. Kontrollera URL, användarnamn, applösenord och mappsökväg.",
+      "invalid_nextcloud_url": "Det ser inte ut som en länk till ett offentligt album i Nextcloud Photos.",
+      "nextcloud_public_cannot_connect": "Det gick inte att ansluta till Nextcloud-albumet. Kontrollera att länken fortfarande är giltig.",
+      "invalid_ente_url": "Det ser inte ut som en länk till ett offentligt Ente-album. Den ska se ut så här: {example_url}, inklusive delen efter #.",
+      "ente_cannot_connect": "Det gick inte att öppna Ente-albumet. Länken kan ha gått ut, återkallats eller vara lösenordsskyddad.",
+      "ugreen_cannot_connect": "Det gick inte att ansluta till UGREEN-NAS:en. Kontrollera URL, användarnamn och lösenord. Om NAS:en använder ett självsignerat certifikat stänger du av Kontrollera SSL-certifikat.",
+      "ugreen_no_albums": "Inga album hittades på den här UGREEN-NAS:en."
+    }
+  },
+  "options": {
+    "step": {
+      "google_metadata": {
+        "title": "Metadata och integritet i Google Foto",
+        "description": "Fotobeskrivningar, kamerauppgifter och exponeringsdata hämtas från Googles odokumenterade offentliga slutpunkt utan Google-inloggning. Resultaten sparas i cachen; bildspelet läses in även om metadata saknas.\n\nGPS från originalfoton är ett separat tillval och är avstängt som standard. Upp till 256 KB läses per foto. Google tar bara med GPS i delade original när platsdelning är aktiverad för albumet; alla med albumlänken kan då se den exakta GPS-platsen. Om du ändrar albumets platsdelning stänger du av den här inställningen och slår på den igen för att skanna på nytt. Koordinater sparas i Home Assistant och visas i kamerans attribut. Platser som Google har lagt till eller uppskattat ingår inte.\n\nSökning av platsnamn är också avstängd som standard. Den kräver att GPS läses från originalen och skickar koordinater till OpenStreetMaps offentliga tjänst Nominatim. Om du stänger av GPS från original döljs koordinater och platsnamn och båda sökningarna upphör; tidigare historik och säkerhetskopior raderas inte.",
+        "data": {
+          "google_metadata": "Hämta fotonas metadata (experimentellt)",
+          "google_location": "Läs GPS från originalfoton (tillval)",
+          "reverse_geocode": "Sök platsnamn för GPS via OpenStreetMap (tillval)",
+          "hide_home_country": "Dölj landet för platser i ditt hemland"
+        }
+      },
+      "init": {
+        "title": "Alternativ för plats och integritet",
+        "description": "Omvänd geokodning skickar GPS-koordinaterna i dina fotons EXIF-data till OpenStreetMaps offentliga tjänst Nominatim för att hitta ett läsbart platsnamn. Koordinaterna avrundas till cirka 100 m före sökningen och sparas på disken. Stäng av detta för att hålla koordinaterna helt lokala; attributen för latitud och longitud fungerar i båda fallen.",
+        "data": {
+          "reverse_geocode": "Hitta platsnamn för GPS-koordinater i EXIF via OpenStreetMap",
+          "hide_home_country": "Dölj landet för platser i ditt hemland"
+        }
+      },
+      "immich_select": {
+        "title": "Immich-källa",
+        "description": "Ändra vilka album, personer och favoriter som visas i det här bildspelet. När du sparar läses bildspelet in på nytt; dess entiteter, inställningar och dolda foton behålls.",
+        "data": {
+          "album_name": "Namn",
+          "albums": "Album",
+          "people": "Personer",
+          "favorites": "Inkludera favoriter",
+          "immich_filter": "Extra sökfilter (JSON, valfritt)",
+          "immich_image_size": "Bildkvalitet",
+          "immich_include_videos": "Inkludera videor (spelas upp av Album Slideshow-kortet)",
+          "immich_live_photos": "Spela rörelsen i Live Photos (spelas upp av Album Slideshow-kortet)",
+          "reverse_geocode": "Sök GPS-platser i EXIF via OpenStreetMap",
+          "hide_home_country": "Dölj landet för platser i ditt hemland",
+          "osm_place_names": "Använd platsnamn från OpenStreetMap i stället för från Immich"
+        }
+      },
+      "connection": {
+        "title": "Immich-anslutning",
+        "description": "Den sparade Immich-URL:en eller API-nyckeln fungerar inte längre. Uppdatera dem för att fortsätta.",
+        "data": {
+          "immich_url": "Immich-URL (t.ex. http://192.168.1.10:2283)",
+          "immich_api_key": "API-nyckel"
+        }
+      },
+      "google_menu": {
+        "title": "Google Foto",
+        "menu_options": {
+          "google_albums": "Delade album",
+          "google_metadata": "Fotonas metadata och integritet"
+        }
+      },
+      "google_albums": {
+        "title": "Delade album",
+        "description": "Lägg till eller ta bort länkar till delade album i Google Foto. Foton från alla album samlas i ett bildspel; ett foto som finns i flera album visas bara en gång. Inställningar och dolda foton behålls när du ändrar listan.",
+        "data": {
+          "album_urls": "Länk till delat album"
+        }
+      }
+    },
+    "error": {
+      "immich_cache_clear_failed": "Det gick inte att rensa cachen för den tidigare fotokällan. Inga källinställningar ändrades. Försök igen.",
+      "immich_cannot_connect": "Det gick inte att ansluta till Immich. Kontrollera URL och API-nyckel.",
+      "immich_invalid_auth": "Immich avvisade API-nyckeln. Kontrollera att den är giltig och att dess behörigheter omfattar server.about, album.read och person.read.",
+      "immich_filter_invalid": "Filtret måste vara ett giltigt JSON-objekt. Exempel finns i README.",
+      "invalid_album_url": "Det ser inte ut som en länk till ett delat album i Google Foto.",
+      "google_cache_clear_failed": "Det gick inte att rensa de sparade fotona från de tidigare albumen. Albumlistan ändrades inte. Försök igen."
+    }
+  },
+  "selector": {
+    "provider": {
+      "options": {
+        "google_shared": "Google Foto",
+        "local_folder": "Lokal mapp",
+        "immich": "Immich (direkt API, alla metadata)",
+        "photoprism": "PhotoPrism (direkt API, alla metadata)",
+        "icloud": "Delat iCloud-album",
+        "synology": "Synology Photos (direkt API, alla metadata)",
+        "nextcloud": "Nextcloud (WebDAV-mapp eller offentlig albumlänk)",
+        "ente": "Ente Photos (offentlig albumlänk)",
+        "ugreen": "UGREEN NAS (UGOS Photos, experimentellt)",
+        "media_source": "Mediekälla (valfri källa, inga metadata)"
+      }
+    },
+    "albums": {
+      "options": {
+        "all_albums": "Markera alla album"
+      }
+    },
+    "people": {
+      "options": {
+        "all_people": "Markera alla personer"
+      }
+    },
+    "immich_image_size": {
+      "options": {
+        "preview": "Förhandsvisning",
+        "fullsize": "Full storlek",
+        "original": "Original"
+      }
+    },
+    "photoprism_auth_method": {
+      "options": {
+        "app_password": "Applösenord (rekommenderas)",
+        "user_password": "Användarnamn + lösenord"
+      }
+    },
+    "photoprism_image_size": {
+      "options": {
+        "fit_1280": "Förhandsvisning (1280px)",
+        "fit_1920": "Full storlek (1920px)",
+        "fit_2560": "Hög detaljnivå (2560px)"
+      }
+    },
+    "icloud_image_size": {
+      "options": {
+        "full": "Full storlek (bäst för bildspel)",
+        "preview": "Förhandsvisning (miniatyr, snabbast)"
+      }
+    },
+    "synology_space": {
+      "options": {
+        "personal": "Personligt (egna foton och album som delats med dig)",
+        "shared": "Delat utrymme (alla foton där)"
+      }
+    },
+    "synology_image_size": {
+      "options": {
+        "xl": "Stor (bäst för bildspel)",
+        "m": "Medel",
+        "sm": "Liten (miniatyr, snabbast)"
+      }
+    },
+    "nextcloud_auth_mode": {
+      "options": {
+        "folder": "WebDAV-mapp med inloggning",
+        "public_link": "Offentlig albumlänk"
+      }
+    },
+    "nextcloud_image_size": {
+      "options": {
+        "preview": "Förhandsvisning (jämnast bildspel)",
+        "original": "Original (full kvalitet, långsammare)"
+      }
+    },
+    "ente_image_size": {
+      "options": {
+        "full": "Full kvalitet (originalfil)",
+        "preview": "Förhandsvisning (snabbare, mindre skarp)"
+      }
+    }
+  }
+}

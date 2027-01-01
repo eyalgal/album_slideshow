@@ -12,6 +12,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .const import DOMAIN, SERVICE_NEXT_SLIDE, SERVICE_PREVIOUS_SLIDE, SERVICE_REFRESH_ALBUM, ATTR_ENTRY_ID
 from .const import (
@@ -21,7 +22,7 @@ from .const import (
     SERVICE_RESTORE_ALL_PHOTOS,
     SERVICE_LIST_HIDDEN_PHOTOS,
 )
-from .store import SlideshowStore
+from .store import SlideshowStore, async_remove_saved_data
 from .viewers import async_register_websocket as async_register_viewer_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,8 +60,9 @@ async def _async_register_card(hass: HomeAssistant) -> None:
         )
         if not recovered:
             _LOGGER.warning(
-                "Album Slideshow card missing on disk (%s). Re-install"
-                " the integration via HACS (3-dot menu -> Redownload)"
+                "Album Slideshow card missing on disk (%s). Reinstall the"
+                " integration (Marketplace: three dots > Install another"
+                " version; HACS: three dots > Redownload)"
                 " or copy %s/%s into the album_slideshow folder."
                 " The custom:album-slideshow-card type will not be"
                 " available until this is fixed.",
@@ -473,8 +475,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await store.async_load_hidden_photos(hass, entry.entry_id)
     except Exception as err:
         raise ConfigEntryNotReady("Could not load hidden photos; slideshow has not started") from err
+    await store.async_load_position(hass, entry.entry_id)
+    store.settings_restored = asyncio.Event()
     coordinator = AlbumCoordinator(hass, entry, store)
-    await coordinator.async_config_entry_first_refresh()
+    try:
+        startup_prepared = await coordinator.async_prepare_startup()
+    except UpdateFailed as err:
+        raise ConfigEntryNotReady("No Google Photos shared albums are reachable") from err
+    if not startup_prepared:
+        await coordinator.async_config_entry_first_refresh()
 
     hass.data[DOMAIN][entry.entry_id] = {
         "coordinator": coordinator,
@@ -531,6 +540,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     store.notify()
+    store.settings_restored.set()
+    if startup_prepared:
+        coordinator.async_startup_refresh()
 
     return True
 
@@ -551,6 +563,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         domain_data = hass.data.get(DOMAIN, {})
         coordinator = domain_data.get(entry.entry_id, {}).get("coordinator")
         if coordinator is not None:
+            await coordinator.async_cancel_startup_refresh()
             await coordinator._cancel_enrichment()
         domain_data.pop(entry.entry_id, None)
         # Drop the shared semaphore once the last album is gone so it's
@@ -561,3 +574,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if not entry_keys:
             domain_data.pop("compose_semaphore", None)
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    await async_remove_saved_data(hass, entry.entry_id)

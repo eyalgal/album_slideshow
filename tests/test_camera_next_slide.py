@@ -546,7 +546,7 @@ def test_metadata_updates_do_not_restart_slide_timer(monkeypatch, interrupt_at_d
     waits = []
     advances = []
 
-    async def render(cursor, _items, *, advance):
+    async def render(cursor, _items, *, advance, partner=None):
         if advance:
             advances.append(elapsed)
         return _frame((cursor.index + int(advance)) % 2)
@@ -618,7 +618,7 @@ def test_manual_navigation_gets_full_interval_without_double_advance(monkeypatch
 
     cam._apply_frame = display
 
-    async def render(cursor, _items, *, advance):
+    async def render(cursor, _items, *, advance, partner=None):
         nonlocal elapsed
         if manual_finished is None:
             elapsed += 15.0
@@ -796,6 +796,7 @@ def test_every_store_setting_is_classified_for_history():
         "slide_interval", "refresh_hours", "image_cache_mb", "navigation_buffer_size",
         "video_max_seconds", "paused", "pause_when_unwatched", "last_frame", "hidden_photo_ids",
         "last_hidden_photo_ids", "_hidden_storage", "_hidden_lock", "_listeners",
+        "resume_point", "settings_restored", "_position_storage", "_position_data",
     }
     names = {field.name for field in dataclasses.fields(SlideshowStore)}
     assert names == keeps_history | set(camera._RENDER_SETTINGS)
@@ -868,6 +869,32 @@ def test_new_face_data_rerenders_only_slides_that_used_it():
 
     items[1].faces = [[0.1, 0.1, 0.3, 0.3, 1.0]]
     update()
+    assert cam._timeline_dirty
+
+
+def test_album_updates_during_a_slide_change_wait_for_it():
+    async def run(change_playlist):
+        cam, update, _store, items, frames = _history_cam()
+        async with cam._navigation_lock:
+            if change_playlist:
+                cam.coordinator.data = {"items": [items[0], items[3]]}
+            else:
+                items[0].location = "Lisbon, Portugal"
+            update()
+            update()
+            # Rebuilding the slide on screen now would show its photo again.
+            assert not cam._timeline_dirty
+            assert cam._current_frame is frames[2]
+        await cam._update_task
+        return cam, frames
+
+    cam, frames = asyncio.run(run(change_playlist=False))
+    assert not cam._timeline_dirty
+    assert list(cam._previous_frames) == frames[:2]
+    assert cam._current_frame is frames[2]
+    assert list(cam._next_frames) == frames[3:]
+
+    cam, _frames = asyncio.run(run(change_playlist=True))
     assert cam._timeline_dirty
 
 

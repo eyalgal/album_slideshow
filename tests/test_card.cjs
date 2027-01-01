@@ -575,6 +575,50 @@ test("a replacement frame clears the preparing placeholder after hiding", () => 
   assert.equal(JSON.stringify(card._displayedPhotoIds), '["replacement-photo"]');
 });
 
+test("the photo on screen stays while the slideshow reloads", () => {
+  const requests = [];
+  const elements = new Map();
+  const makeElement = () => ({
+    src: "",
+    classList: { add() {}, remove() {} },
+    removeAttribute(name) { if (name === "src") this.src = ""; },
+    replaceChildren() {},
+    appendChild(element) { elements.set(element.id, element); },
+    remove() { elements.delete(this.id); },
+  });
+  for (const id of ["a", "b", "blur-a", "blur-b", "captions", "stage"]) {
+    elements.set(id, makeElement());
+  }
+  context.document = { createElement: makeElement };
+  context.Image = class { constructor() { requests.push(this); } };
+  const card = Object.create(Card.prototype);
+  card._config = { entity: "camera.test", fit: "contain", transition: "none" };
+  card.shadowRoot = { getElementById: id => elements.get(id) };
+  card._hiddenRevision = 0;
+  card._loadGeneration = 0;
+  card._lastFrameId = 40;
+  card._lastEntityPicture = "/camera.jpg?frame=40";
+  card._displayedPhotoIds = ["on-screen"];
+  card._showing = "a";
+  card._holdSwapsUntil = 0;
+  elements.get("a").src = card._lastEntityPicture;
+  const state = { attributes: {} };
+  card._hass = { states: { "camera.test": state } };
+  // Unavailable while the integration reloads, then a moment with no frame yet.
+  card._maybeSwap();
+  state.attributes = { frame_id: 0, hidden_revision: 0, displayed_photo_ids: [], entity_picture: "/camera.jpg?frame=0" };
+  card._maybeSwap();
+  assert.equal(elements.has("placeholder"), false);
+  assert.equal(elements.get("a").src, "/camera.jpg?frame=40");
+  assert.equal(requests.length, 0);
+  state.attributes = { frame_id: 1, hidden_revision: 0, displayed_photo_ids: ["next"], entity_picture: "/camera.jpg?frame=1" };
+  card._maybeSwap();
+  assert.equal(requests.length, 1);
+  requests[0].onload();
+  assert.equal(elements.get(card._showing).src, "/camera.jpg?frame=1");
+  assert.equal(JSON.stringify(card._displayedPhotoIds), '["next"]');
+});
+
 test("old image requests cannot reveal a frame after exclusion invalidation", () => {
   const requests = [];
   context.Image = class { constructor() { requests.push(this); } };
@@ -862,29 +906,116 @@ test("caption fitting leaves hidden regions ready for a later resize", () => {
   assert.equal(box.style.fontSize, "14px");
 });
 
-test("camera and description captions remain literal text", () => {
-  const card = Object.create(Card.prototype);
-  const previousDocument = context.document;
-  const makeElement = () => ({
-    children: [], style: {}, classList: { add() {} },
-    appendChild(child) { this.children.push(child); },
-    set innerHTML(_value) { throw new Error("Caption text must not be parsed as HTML"); },
-  });
-  context.document = { createElement: makeElement };
-  try {
-    const container = makeElement();
-    const description = '<img src="invalid" onerror="alert(1)">';
-    const model = "<script>not markup</script>";
-    const cap = card._normalizeCaption({ show: ["description", "camera_model"] });
-    card._addCaptionRegion(container, { description, camera_model: model }, cap, null, 0);
-    const lines = container.children[0].children[0].children[0].children;
-    assert.equal(lines[0].textContent, description);
-    assert.equal(lines[1].textContent, model);
-    assert.equal(lines[0].children.length, 0);
-  } finally {
-    context.document = previousDocument;
+// A small DOM for caption and swap tests: elements keep children, classes,
+// styles and listeners, and record any HTML they are given.
+class FakeText {
+  constructor(data) { this.data = String(data); this.parentNode = null; }
+  get textContent() { return this.data; }
+}
+
+class FakeElement {
+  constructor(tag = "div") {
+    this.localName = tag;
+    this.childNodes = [];
+    this.parentNode = null;
+    this.style = {};
+    this.listeners = {};
+    const classes = new Set();
+    this._classes = classes;
+    this.classList = {
+      add: (...names) => names.forEach(name => classes.add(name)),
+      remove: (...names) => names.forEach(name => classes.delete(name)),
+      toggle: (name, on = !classes.has(name)) => (on ? classes.add(name) : classes.delete(name)),
+      contains: name => classes.has(name),
+    };
   }
-});
+  get className() { return [...this._classes].join(" "); }
+  set className(value) {
+    this._classes.clear();
+    String(value).split(/\s+/).filter(Boolean).forEach(name => this._classes.add(name));
+  }
+  get children() { return this.childNodes.filter(node => node instanceof FakeElement); }
+  get textContent() { return this.childNodes.map(node => node.textContent).join(""); }
+  set textContent(value) { this.replaceChildren(...(String(value) ? [new FakeText(value)] : [])); }
+  set innerHTML(value) { this.html = value; }
+  get innerHTML() { return this.html ?? ""; }
+  get offsetWidth() { return 0; }
+  appendChild(node) {
+    node.parentNode?.removeChild(node);
+    node.parentNode = this;
+    this.childNodes.push(node);
+    return node;
+  }
+  removeChild(node) {
+    this.childNodes = this.childNodes.filter(child => child !== node);
+    node.parentNode = null;
+  }
+  append(...nodes) { for (const node of nodes) this.appendChild(typeof node === "string" ? new FakeText(node) : node); }
+  replaceChildren(...nodes) {
+    for (const node of [...this.childNodes]) this.removeChild(node);
+    this.append(...nodes);
+  }
+  remove() { this.parentNode?.removeChild(this); }
+  addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+  removeEventListener(type, listener) { this.listeners[type] = (this.listeners[type] || []).filter(item => item !== listener); }
+  dispatch(type, properties = {}) {
+    for (const listener of [...(this.listeners[type] || [])]) listener({ type, target: this, ...properties });
+  }
+  descendants() { return this.children.flatMap(child => [child, ...child.descendants()]); }
+}
+
+function withFakeDocument(run) {
+  const previous = context.document;
+  context.document = { createElement: tag => new FakeElement(tag), createTextNode: data => new FakeText(data) };
+  try {
+    return run();
+  } finally {
+    context.document = previous;
+  }
+}
+
+/** A card whose captions render into a fake ``#captions`` container. */
+function captionCard(config, hass = { locale: { language: "en" } }) {
+  const card = Object.create(Card.prototype);
+  card.setConfig({ entity: "camera.test", ...config });
+  card._hass = hass;
+  const container = new FakeElement();
+  card.shadowRoot = { getElementById: id => (id === "captions" ? container : null), querySelectorAll: () => [] };
+  return { card, container };
+}
+
+const captionBoxes = layer => layer.children.flatMap(region => region._captionStack.children);
+
+function useFakeTimers() {
+  const previous = { setTimeout: context.setTimeout, clearTimeout: context.clearTimeout };
+  const timers = new Map();
+  let nextId = 0;
+  context.setTimeout = (callback, delay) => { timers.set(++nextId, { callback, delay }); return nextId; };
+  context.clearTimeout = id => timers.delete(id);
+  return {
+    timers,
+    runAll() {
+      for (const [id, timer] of [...timers]) {
+        timers.delete(id);
+        timer.callback();
+      }
+    },
+    restore() { Object.assign(context, previous); },
+  };
+}
+
+test("camera and description captions remain literal text", () => withFakeDocument(() => {
+  const description = '<img src="invalid" onerror="alert(1)">';
+  const model = "<script>not markup</script>";
+  const { card, container } = captionCard({ caption: { show: ["description", "camera_model"] } });
+  card._renderCaptions({ caption_frames: [{ description, camera_model: model }] }, false);
+  const [live, photo] = container.children;
+  const lines = captionBoxes(photo)[0].children;
+  assert.equal(lines[0].textContent, description);
+  assert.equal(lines[1].textContent, model);
+  assert.equal(lines[0].children.length, 0);
+  assert.ok([live, photo].flatMap(layer => layer.descendants()).every(element => element.html === undefined));
+}));
 
 test("multiple captions keep independent content and styles while legacy config still works", () => {
   const card = Object.create(Card.prototype);
@@ -907,26 +1038,21 @@ test("multiple captions keep independent content and styles while legacy config 
   assert.throws(() => card.setConfig({ entity: "camera.test", captions: {} }), /must be a list/);
 });
 
-test("multiple overlays retain paired metadata and allow a whole-frame clock", () => {
-  const card = Object.create(Card.prototype);
-  card.setConfig({ entity: "camera.test", captions: [
+test("multiple overlays retain paired metadata and allow a whole-frame clock", () => withFakeDocument(() => {
+  const { card } = captionCard({ captions: [
     { show: ["camera"], per_image: true },
     { show: ["current_time"], position: "top-right" },
   ] });
-  const container = { style: {}, children: [] };
-  card.shadowRoot = { getElementById: () => container };
-  const added = [];
-  card._addCaptionRegion = (_container, frame, cap, orientation, half) => added.push({ frame, cap, orientation, half });
-  card._fitCaptions = () => {};
   const data = { pair_orientation: "horizontal", caption_frames: [{ camera_model: "First" }, { camera_model: "Second" }] };
-  card._renderCaptions(data, false);
+  const added = card._captionPlan(data).flatMap(region => region.boxes.map(box => ({ region, box })));
   assert.equal(added.length, 3);
-  assert.equal(added[0].frame.camera_model, "First");
-  assert.equal(added[1].frame.camera_model, "Second");
-  assert.equal(added[1].half, 1);
-  assert.equal(added[2].orientation, null);
+  assert.equal(added[0].box.rows[0].parts[0].content, "First");
+  assert.equal(added[1].box.rows[0].parts[0].content, "Second");
+  assert.equal(added[1].region.half, 1);
+  assert.equal(added[2].region.orientation, null);
+  card._renderCaptions(data, false);
   assert.equal(card._captionData, data);
-});
+}));
 
 test("today and the clock use HA timezone and stay distinct from the photo date", () => {
   const card = Object.create(Card.prototype);
@@ -1050,27 +1176,19 @@ test("caption editor offers clock controls only when selected and retains empty 
   assert.ok(choices.some(option => option.value === "current_time"));
 });
 
-test("captions at the same position stack without discarding individual styles", () => {
-  const card = Object.create(Card.prototype);
-  const previousDocument = context.document;
-  const makeElement = () => ({
-    children: [], style: {}, classList: { add() {} },
-    appendChild(child) { this.children.push(child); },
-  });
-  context.document = { createElement: makeElement };
-  try {
-    const container = makeElement();
-    card._addCaptionRegion(container, { description: "Photo" }, card._normalizeCaption({ show: ["description"], font_size: "16px" }), null, 0);
-    card._addCaptionRegion(container, { camera_model: "Camera" }, card._normalizeCaption({ show: ["camera_model"], font_size: "24px" }), null, 0);
-    assert.equal(container.children.length, 1);
-    const boxes = container.children[0]._captionStack.children;
-    assert.equal(boxes.length, 2);
-    assert.equal(boxes[0]._captionFontSize, "16px");
-    assert.equal(boxes[1]._captionFontSize, "24px");
-  } finally {
-    context.document = previousDocument;
-  }
-});
+test("captions at the same position stack without discarding individual styles", () => withFakeDocument(() => {
+  const { card, container } = captionCard({ captions: [
+    { show: ["description"], font_size: "16px" },
+    { show: ["camera_model"], font_size: "24px" },
+  ] });
+  card._renderCaptions({ caption_frames: [{ description: "Photo", camera_model: "Camera" }] }, false);
+  const photo = container.children[1];
+  assert.equal(photo.children.length, 1);
+  const boxes = photo.children[0]._captionStack.children;
+  assert.equal(boxes.length, 2);
+  assert.equal(boxes[0]._captionFontSize, "16px");
+  assert.equal(boxes[1]._captionFontSize, "24px");
+}));
 
 test("captions sharing an edge have nonoverlapping layout areas inside each paired photo", () => {
   const card = Object.create(Card.prototype);
@@ -1118,36 +1236,23 @@ test("automatic clock format respects HA's system locale preference", () => {
   }
 });
 
-test("a whole-frame clock stacks with metadata at the same corner in either insertion order", () => {
-  const card = Object.create(Card.prototype);
-  const previousDocument = context.document;
-  const makeElement = () => ({ children: [], style: {}, classList: { add() {} },
-    appendChild(child) { this.children.push(child); } });
-  context.document = { createElement: makeElement };
-  try {
-    for (const clockFirst of [true, false]) {
-      const container = makeElement();
-      const photo = card._normalizeCaption({ show: ["camera_model"], position: "bottom-left" });
-      const clock = card._normalizeCaption({ show: ["current_time"], position: "bottom-left", font_size: "22px" });
-      const addPhoto = () => {
-        card._addCaptionRegion(container, { camera_model: "First" }, photo, "horizontal", 0);
-        card._addCaptionRegion(container, { camera_model: "Second" }, photo, "horizontal", 1);
-      };
-      const addClock = () => card._addCaptionRegion(container, {}, clock, null, 0);
-      if (clockFirst) { addClock(); addPhoto(); } else { addPhoto(); addClock(); }
-      card._layoutCaptionRegions(container);
-      assert.equal(container.children.length, 2);
-      const first = container.children.find(region => region._captionHalf === 0);
-      const second = container.children.find(region => region._captionHalf === 1);
-      assert.equal(first._captionStack.children.length, 2);
-      assert.equal(second._captionStack.children.length, 1);
-      assert.equal(first.style.right, "50%");
-      assert.equal(second.style.left, "50%");
-    }
-  } finally {
-    context.document = previousDocument;
+test("a whole-frame clock stacks with metadata at the same corner in either insertion order", () => withFakeDocument(() => {
+  for (const clockFirst of [true, false]) {
+    const photo = { show: ["camera_model"], position: "bottom-left" };
+    const clock = { show: ["current_time"], position: "bottom-left", font_size: "22px" };
+    const { card } = captionCard({ captions: clockFirst ? [clock, photo] : [photo, clock] });
+    const layer = new FakeElement();
+    card._syncCaptionLayer(layer, card._captionPlan({ pair_orientation: "horizontal",
+      caption_frames: [{ camera_model: "First" }, { camera_model: "Second" }] }), "photo");
+    assert.equal(layer.children.length, 2);
+    const first = layer.children.find(region => region._captionHalf === 0);
+    const second = layer.children.find(region => region._captionHalf === 1);
+    assert.equal(first._captionStack.children.length, 2);
+    assert.equal(second._captionStack.children.length, 1);
+    assert.equal(first.style.right, "50%");
+    assert.equal(second.style.left, "50%");
   }
-});
+}));
 
 test("a global centered caption reserves horizontal space between paired captions", () => {
   const card = Object.create(Card.prototype);
@@ -1365,44 +1470,34 @@ test("every Home Assistant weather condition has a bundled icon in each set", ()
   assert.equal(vm.runInContext("WEATHER_ICON_PATH", context), "/album_slideshow_static/weather");
 });
 
-test("icon weather lines render the icon before the temperature", () => {
-  const card = Object.create(Card.prototype);
-  const previousDocument = context.document;
-  const makeElement = tag => ({
-    tag, children: [], style: {}, classList: { add() {} },
-    appendChild(child) { this.children.push(child); },
-    append(...nodes) { this.children.push(...nodes); },
-  });
-  context.document = { createElement: makeElement };
-  try {
-    card._hass = {
-      states: { "weather.home": { state: "sunny", attributes: { temperature: 20 } } },
-      formatEntityState: () => "Sunny", formatEntityAttributeValue: () => "20 °C",
-    };
-    const container = makeElement();
-    card._addCaptionRegion(container, {}, card._normalizeCaption({
-      show: ["weather"], weather_entity: "weather.home", weather_display: "icon_temperature",
-    }), null, 0);
-    const [icon, text] = container.children[0]._captionStack.children[0].children[0].children;
-    assert.equal(icon.tag, "img");
-    assert.equal(icon.className, "cap-icon");
-    assert.equal(icon.alt, "Sunny");
-    assert.equal(icon.src, `/album_slideshow_static/weather/yr/clearsky_day.svg?v=${vm.runInContext("VERSION", context)}`);
-    assert.equal(text, "20 °C");
-    const native = makeElement();
-    card._addCaptionRegion(native, {}, card._normalizeCaption({
-      show: ["weather"], weather_entity: "weather.home", weather_display: "icon_temperature", weather_icons: "home_assistant",
-    }), null, 0);
-    const [svgIcon, svgText] = native.children[0]._captionStack.children[0].children[0].children;
-    assert.equal(svgIcon.tag, "span");
-    assert.equal(svgIcon.className, "cap-icon");
-    assert.match(svgIcon.innerHTML, /^<svg [\s\S]*class="sun"/);
-    assert.equal(svgIcon.src, undefined);
-    assert.equal(svgText, "20 °C");
-  } finally {
-    context.document = previousDocument;
-  }
-});
+test("icon weather lines render the icon before the temperature", () => withFakeDocument(() => {
+  const hass = {
+    locale: { language: "en" },
+    states: { "weather.home": { state: "sunny", attributes: { temperature: 20 } } },
+    formatEntityState: () => "Sunny", formatEntityAttributeValue: () => "20 °C",
+  };
+  const weatherLine = icons => {
+    const { card, container } = captionCard({ caption: {
+      show: ["weather"], weather_entity: "weather.home", weather_display: "icon_temperature", weather_icons: icons,
+    } }, hass);
+    card._renderCaptions({ caption_frames: [{}] }, false);
+    return captionBoxes(container.children[0])[0].children[0];
+  };
+  const line = weatherLine("yr");
+  const [icon] = line.children;
+  assert.equal(icon.localName, "img");
+  assert.equal(icon.className, "cap-icon");
+  assert.equal(icon.alt, "Sunny");
+  assert.equal(icon.src, `/album_slideshow_static/weather/yr/clearsky_day.svg?v=${vm.runInContext("VERSION", context)}`);
+  assert.equal(line.childNodes[1].textContent, "20 °C");
+  const native = weatherLine("home_assistant");
+  const [svgIcon] = native.children;
+  assert.equal(svgIcon.localName, "span");
+  assert.equal(svgIcon.className, "cap-icon");
+  assert.match(svgIcon.innerHTML, /^<svg [\s\S]*class="sun"/);
+  assert.equal(svgIcon.src, undefined);
+  assert.equal(native.textContent, "20 °C");
+}));
 
 test("icon weather captions switch to the night icon at sunset", () => {
   const card = Object.create(Card.prototype);
@@ -1447,17 +1542,13 @@ test("the editor offers weather display for weather entities and saves non-defau
   assert.ok(!editor._captionSchema(saved.caption).some(item => item.name === "caption_weather_icons"));
 });
 
-test("weather-only overlays appear once over a paired slide", () => {
-  const card = Object.create(Card.prototype);
-  card.setConfig({ entity: "camera.test", captions: [{ show: ["weather"], weather_entity: "weather.home" }] });
-  const container = { children: [], style: {} };
-  card.shadowRoot = { getElementById: () => container };
-  const added = [];
-  card._addCaptionRegion = (_container, _frame, _caption, orientation) => added.push(orientation);
-  card._fitCaptions = () => {};
-  card._renderCaptions({ pair_orientation: "horizontal", caption_frames: [{}, {}] }, false);
-  assert.equal(JSON.stringify(added), '[null]');
-});
+test("weather-only overlays appear once over a paired slide", () => withFakeDocument(() => {
+  const { card } = captionCard({ captions: [{ show: ["weather"], weather_entity: "weather.home" }] }, {
+    locale: { language: "en" }, states: { "weather.home": { state: "sunny", attributes: {} } },
+  });
+  const plan = card._captionPlan({ pair_orientation: "horizontal", caption_frames: [{}, {}] });
+  assert.equal(JSON.stringify(plan.map(region => region.orientation)), "[null]");
+}));
 
 test("selected weather updates captions while the displayed photo is held", () => {
   const card = Object.create(Card.prototype);
@@ -1542,7 +1633,7 @@ test("caption headers show placement as title and ordered content as subtitle", 
   const items = [0, 1].map(() => {
     const nodes = { ".caption-title": {}, ".caption-meta": {}, summary: {
       setAttribute(name, value) { this[name] = value; },
-    }, ".caption-controls": {}, ".caption-options": {} };
+    }, ".caption-controls": {}, ".caption-options": {}, ".caption-content-selector": {} };
     return { nodes, classList: { toggle() {} }, querySelector: selector => nodes[selector] };
   });
   editor.shadowRoot = { querySelector: () => ({ children: items }) };
@@ -2063,6 +2154,112 @@ test("the editor offers Pause when not viewed beside Pause and drives its switch
   ]));
 });
 
+test("the editor offers Pair partner beside Orientation mismatch mode and drives its select", async () => {
+  const Editor = vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", context);
+  const editor = new Editor();
+  editor._config = { entity: "camera.album" };
+  editor._hass = {
+    entities: { "camera.album": { device_id: "device" } },
+    callWS: async () => [
+      { device_id: "device", unique_id: "entry_portrait_mode", entity_id: "select.orientation" },
+      { device_id: "device", unique_id: "entry_pair_partner", entity_id: "select.partner" },
+    ],
+    states: {
+      "select.orientation": { state: "pair", attributes: { options: ["pair", "single", "avoid"] } },
+      "select.partner": { state: "same_day_other_years", attributes: { options: ["default", "same_day_other_years"] } },
+    },
+  };
+  await editor._loadSiblings();
+  assert.equal(editor._siblings.pair_partner, "select.partner");
+  const fields = editor._liveSchema();
+  const names = fields.map(field => field.name);
+  assert.equal(names[names.indexOf("live_portrait_mode") + 1], "live_pair_partner");
+  assert.equal(
+    JSON.stringify(fields.find(field => field.name === "live_pair_partner").selector.select.options),
+    JSON.stringify([
+      { value: "default", label: "Default" },
+      { value: "same_day_other_years", label: "Same Day Other Years" },
+    ]),
+  );
+  assert.equal(editor._liveDataFromStates().live_pair_partner, "same_day_other_years");
+  editor._liveData = editor._liveDataFromStates();
+  const calls = [];
+  editor._hass.callService = (...args) => calls.push(args);
+  editor.dispatchEvent = () => { throw new Error("Live setting leaked into card YAML"); };
+  editor._valueChanged({ stopPropagation() {}, detail: { value: { ...editor._liveData, live_pair_partner: "default" } } });
+  assert.equal(JSON.stringify(calls), JSON.stringify([
+    ["select", "select_option", { entity_id: "select.partner", option: "default" }],
+  ]));
+});
+
+test("the editor offers Blur brightness while the camera blurs and drives its number", async () => {
+  const Editor = vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", context);
+  const editor = new Editor();
+  editor._config = { entity: "camera.album" };
+  editor._hass = {
+    entities: { "camera.album": { device_id: "device" } },
+    callWS: async () => [
+      { device_id: "device", unique_id: "entry_blur_brightness", entity_id: "number.blur" },
+    ],
+    states: {
+      "camera.album": { state: "idle", attributes: { fill_mode: "blur" } },
+      "number.blur": { state: "60", attributes: { min: 0, max: 100, step: 5 } },
+    },
+  };
+  await editor._loadSiblings();
+  assert.equal(editor._siblings.blur_brightness, "number.blur");
+  assert.ok(editor._liveSchema().some(field => field.name === "live_blur_brightness"));
+  assert.equal(editor._liveDataFromStates().live_blur_brightness, 60);
+  editor._liveData = editor._liveDataFromStates();
+  const calls = [];
+  editor._hass.callService = (...args) => calls.push(args);
+  editor.dispatchEvent = () => { throw new Error("Live setting leaked into card YAML"); };
+  editor._valueChanged({ stopPropagation() {}, detail: { value: { ...editor._liveData, live_blur_brightness: 40 } } });
+  assert.equal(JSON.stringify(calls), JSON.stringify([
+    ["number", "set_value", { entity_id: "number.blur", value: 40 }],
+  ]));
+  const attributes = editor._hass.states["camera.album"].attributes;
+  Object.assign(attributes, { fill_mode: "cover", video_fill_mode: "blur" });
+  assert.ok(editor._liveSchema().some(field => field.name === "live_blur_brightness"));
+  attributes.video_fill_mode = "cover";
+  assert.ok(!editor._liveSchema().some(field => field.name === "live_blur_brightness"));
+});
+
+test("the blurred backdrop follows the camera's blur brightness", () => {
+  const elements = new Map();
+  const makeElement = () => ({
+    src: "",
+    classList: { add() {}, remove() {} },
+    removeAttribute(name) { if (name === "src") this.src = ""; },
+    replaceChildren() {},
+    appendChild(element) { elements.set(element.id, element); },
+    remove() { elements.delete(this.id); },
+  });
+  for (const id of ["a", "b", "blur-a", "blur-b", "captions", "stage"]) {
+    elements.set(id, makeElement());
+  }
+  context.document = { createElement: makeElement };
+  context.Image = class {};
+  const properties = {};
+  const card = Object.create(Card.prototype);
+  card.style = { setProperty: (name, value) => { properties[name] = value; } };
+  card._config = { entity: "camera.test", fit: "auto", transition: "none" };
+  card.shadowRoot = { getElementById: id => elements.get(id) };
+  card._hiddenRevision = 0;
+  card._loadGeneration = 0;
+  card._lastFrameId = 40;
+  card._lastEntityPicture = "/camera.jpg?frame=40";
+  card._displayedPhotoIds = ["on-screen"];
+  card._showing = "a";
+  card._holdSwapsUntil = 0;
+  card._hass = { states: { "camera.test": { attributes: {
+    frame_id: 40, hidden_revision: 0, displayed_photo_ids: ["on-screen"],
+    entity_picture: "/camera.jpg?frame=40", fill_mode: "blur", blur_brightness: 60,
+  } } } };
+  card._maybeSwap();
+  assert.equal(properties["--album-slideshow-blur-brightness"], "0.6");
+});
+
 test("the video sound button takes a corner without a caption or the toolbar", () => {
   const corner = vm.runInContext("soundButtonCorner", context);
   assert.equal(corner(["top-left", "top-right", "bottom-right"], "top-right"), "bottom-left");
@@ -2144,4 +2341,891 @@ test("a card that still can't register after a minute logs one warning", () => {
   } finally {
     fixture.restore();
   }
+});
+
+// -- captions: a steady live layer and cross-faded photo captions -----------
+
+function clockCaptionCard() {
+  return captionCard({ captions: [
+    { style: "big_clock", weather_entity: "weather.home" },
+    { show: ["date", "location"], position: "bottom-right", date_format: "year" },
+  ] }, {
+    locale: { language: "en-US" }, config: { time_zone: "UTC" },
+    states: { "weather.home": { state: "sunny", attributes: { temperature: 20 } } },
+    formatEntityState: () => "Sunny", formatEntityAttributeValue: () => "20 °C",
+  });
+}
+
+const slideCaption = (location, year = "2024") => ({ caption_frames: [{ location, captured_at: `${year}-06-01T12:00:00Z` }] });
+const visibleLines = box => box.children.filter(line => !line.classList.contains("cap-ph")).map(line => line.textContent);
+
+test("live captions stay in place and never fade when the slide changes", () => withFakeDocument(() => {
+  const timers = useFakeTimers();
+  try {
+    const { card, container } = clockCaptionCard();
+    card._renderCaptions(slideCaption("Paris"), false);
+    const live = container.children[0];
+    const [clockLine, todayRow] = captionBoxes(live)[0].children;
+    const weatherIcon = todayRow.children[1].children[0];
+    assert.equal(weatherIcon.localName, "img");
+    card._renderCaptions(slideCaption("Rome"), true);
+    assert.equal(container.children[0], live);
+    const [clockAfter, todayAfter] = captionBoxes(live)[0].children;
+    assert.equal(clockAfter, clockLine);
+    assert.equal(todayAfter.children[1].children[0], weatherIcon);
+    assert.ok(!live.classList.contains("cap-enter") && !live.classList.contains("cap-exit"));
+    assert.equal(live.style.opacity, undefined);
+    assert.ok(!clockLine.classList.contains("cap-ph"));
+    // The live layer only holds the photo's text, hidden, to keep the layout.
+    const placeholder = captionBoxes(live)[1].children.find(line => line.textContent === "Rome");
+    assert.ok(placeholder.classList.contains("cap-ph"));
+  } finally {
+    timers.restore();
+  }
+}));
+
+test("the clock updates its text in place", () => withFakeDocument(() => {
+  const { card, container } = clockCaptionCard();
+  card._formatCurrentTime = () => "10:45";
+  card._renderCaptions(slideCaption("Paris"), false);
+  const clockLine = captionBoxes(container.children[0])[0].children[0];
+  assert.equal(clockLine.textContent, "10:45");
+  card._formatCurrentTime = () => "10:46";
+  card._renderCaptions(card._captionData, false);
+  assert.equal(captionBoxes(container.children[0])[0].children[0], clockLine);
+  assert.equal(clockLine.textContent, "10:46");
+  assert.equal(container.children.length, 2);
+}));
+
+test("photo captions cross-fade, keeping the old text until the new text is in", () => withFakeDocument(() => {
+  const timers = useFakeTimers();
+  try {
+    const { card, container } = clockCaptionCard();
+    card._renderCaptions(slideCaption("Paris", "2020"), false);
+    const first = container.children[1];
+    card._renderCaptions(slideCaption("Rome", "2021"), true);
+    assert.equal(container.children.length, 3);
+    const [, old, next] = container.children;
+    assert.equal(old, first);
+    assert.ok(old.classList.contains("cap-exit"));
+    assert.ok(!next.classList.contains("cap-enter"));
+    assert.equal(JSON.stringify(visibleLines(captionBoxes(old)[1])), '["2020","Paris"]');
+    assert.equal(JSON.stringify(visibleLines(captionBoxes(next)[1])), '["2021","Rome"]');
+    // The photo layer holds the clock hidden; only the live layer shows it.
+    assert.ok(captionBoxes(next)[0].children[0].classList.contains("cap-ph"));
+    old.dispatch("transitionend", { propertyName: "opacity" });
+    assert.equal(container.children.length, 2);
+    assert.equal(container.children[1], next);
+    card._renderCaptions(slideCaption("Oslo", "2022"), true);
+    timers.runAll();
+    assert.equal(container.children.length, 2);
+    assert.equal(JSON.stringify(visibleLines(captionBoxes(container.children[1])[1])), '["2022","Oslo"]');
+  } finally {
+    timers.restore();
+  }
+}));
+
+test("photo captions that stay the same don't fade", () => withFakeDocument(() => {
+  const { card, container } = clockCaptionCard();
+  card._renderCaptions(slideCaption("Paris"), false);
+  const photo = container.children[1];
+  card._renderCaptions(slideCaption("Paris"), true);
+  assert.equal(container.children.length, 2);
+  assert.equal(container.children[1], photo);
+}));
+
+test("a quick run of slides keeps only the latest caption fade", () => withFakeDocument(() => {
+  const timers = useFakeTimers();
+  try {
+    const { card, container } = clockCaptionCard();
+    card._renderCaptions(slideCaption("Paris"), false);
+    card._renderCaptions(slideCaption("Rome"), true);
+    card._renderCaptions(slideCaption("Oslo"), true);
+    assert.equal(container.children.length, 3);
+    assert.equal(JSON.stringify(visibleLines(captionBoxes(container.children[1])[1])), '["2024","Rome"]');
+  } finally {
+    timers.restore();
+  }
+}));
+
+// -- the image swap ----------------------------------------------------------
+
+function swapFixture({ transition = "fade" } = {}) {
+  const elements = new Map();
+  for (const id of ["a", "b", "blur-a", "blur-b", "captions", "stage"]) {
+    const element = new FakeElement(["captions", "stage"].includes(id) ? "div" : "img");
+    element.id = id;
+    elements.set(id, element);
+  }
+  const card = Object.create(Card.prototype);
+  card._config = { entity: "camera.test", transition, duration: 600, captions: [] };
+  card.shadowRoot = { getElementById: id => elements.get(id) ?? null, querySelectorAll: () => [] };
+  card._showing = "a";
+  card._loadGeneration = 1;
+  const a = elements.get("a");
+  a.src = "/old.jpg";
+  a.classList.add(`t-${transition}`, "show");
+  return { card, a, b: elements.get("b"), blurA: elements.get("blur-a"), blurB: elements.get("blur-b") };
+}
+
+test("fade brings the new photo in over the old one, which holds until the new one is in", () => {
+  const timers = useFakeTimers();
+  try {
+    const { card, a, b } = swapFixture();
+    card._performSwap("/new.jpg", "cover", false, null, false);
+    assert.equal(b.src, "/new.jpg");
+    assert.ok(b.classList.contains("show") && b.classList.contains("t-fade"));
+    assert.ok(a.classList.contains("exit") && a.classList.contains("hold"));
+    assert.equal(card._showing, "b");
+    // The timer is only a fallback, well past the transition itself.
+    assert.ok([...timers.timers.values()][0].delay >= 1200);
+    b.dispatch("transitionend", { propertyName: "opacity" });
+    assert.ok(!a.classList.contains("exit") && !a.classList.contains("hold"));
+    assert.equal(timers.timers.size, 0);
+    assert.equal(b.style.willChange, "");
+  } finally {
+    timers.restore();
+  }
+});
+
+test("the new photo is layered above the held old one", () => {
+  const css = Card.prototype._transitionStyles.call({});
+  assert.match(css, /\.layer\.exit\.hold \{ opacity: 1; transition: none; \}/);
+  assert.match(css, /\.layer:not\(\.show\):not\(\.exit\), \.layer\.snap \{ transition: none; \}/);
+  assert.match(source, /\.layer\.show \{ opacity: 1; z-index: 3; \}/);
+  assert.match(source, /\.layer \{[^}]*z-index: 2;/);
+  assert.match(source, /\.blur-bg\.show \{ opacity: 1; z-index: 1; \}/);
+  assert.doesNotMatch(source, /will-change: opacity, transform, clip-path/);
+});
+
+test("the big clock lines up with the text beside it", () => {
+  // Roboto's default digits are all one width, which leaves a gap before a 1.
+  assert.match(source, /\.cap-clock \{[^}]*font-variant-numeric: proportional-nums;/);
+  assert.match(source, /\.cap-align-left \.cap-clock \{ margin-left: -0\.025em; \}/);
+});
+
+test("a contained photo of another shape keeps the plain cross-fade", () => {
+  const timers = useFakeTimers();
+  try {
+    for (const [width, height, held] of [[1600, 1000, true], [1000, 1600, false]]) {
+      const { card, a, b } = swapFixture();
+      Object.assign(a, { naturalWidth: 1600, naturalHeight: 1000 });
+      Object.assign(b, { naturalWidth: width, naturalHeight: height });
+      card._performSwap("/new.jpg", "contain", false, null, false);
+      assert.ok(a.classList.contains("exit"));
+      assert.equal(a.classList.contains("hold"), held);
+    }
+  } finally {
+    timers.restore();
+  }
+});
+
+test("slides move both photos and the blurred backdrop holds under the new one", () => {
+  const timers = useFakeTimers();
+  try {
+    const { card, a, blurA, blurB } = swapFixture({ transition: "slide-left" });
+    card._blurShowing = true;
+    blurA.classList.add("show");
+    card._performSwap("/new.jpg", "cover", true, null, false);
+    assert.ok(a.classList.contains("exit") && !a.classList.contains("hold"));
+    assert.equal(a.style.willChange, "transform");
+    assert.ok(blurB.classList.contains("show"));
+    assert.ok(blurA.classList.contains("hold") && !blurA.classList.contains("show"));
+    timers.runAll();
+    assert.ok(!blurA.classList.contains("hold"));
+    assert.ok(!a.classList.contains("exit"));
+  } finally {
+    timers.restore();
+  }
+});
+
+test("a new photo first finishes a transition that is still running", () => {
+  const timers = useFakeTimers();
+  try {
+    const { card, a, b } = swapFixture();
+    card._performSwap("/second.jpg", "cover", false, null, false);
+    card._performSwap("/third.jpg", "cover", false, null, false);
+    assert.equal(a.src, "/third.jpg");
+    assert.ok(a.classList.contains("show") && !a.classList.contains("hold"));
+    assert.ok(b.classList.contains("exit") && b.classList.contains("hold"));
+  } finally {
+    timers.restore();
+  }
+});
+
+test("the transition waits for the photo to decode, and a stale decode is dropped", async () => {
+  const timers = useFakeTimers();
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  try {
+    let finishDecode;
+    const { card, a, b } = swapFixture();
+    b.decode = () => new Promise(resolve => { finishDecode = resolve; });
+    card._performSwap("/new.jpg", "cover", false, null, false);
+    assert.equal(b.src, "/new.jpg");
+    assert.ok(!b.classList.contains("show") && !a.classList.contains("exit"));
+    finishDecode();
+    await flush();
+    assert.ok(b.classList.contains("show") && a.classList.contains("exit"));
+
+    const stale = swapFixture();
+    stale.b.decode = () => new Promise(resolve => { finishDecode = resolve; });
+    stale.card._performSwap("/late.jpg", "cover", false, null, false);
+    stale.card._loadGeneration += 1;
+    finishDecode();
+    await flush();
+    assert.ok(!stale.b.classList.contains("show"));
+    assert.ok(stale.a.classList.contains("show") && !stale.a.classList.contains("exit"));
+    assert.equal(stale.card._showing, "a");
+
+    const failed = swapFixture();
+    failed.b.decode = () => Promise.reject(new Error("decode failed"));
+    failed.card._performSwap("/broken.jpg", "cover", false, null, false);
+    await flush();
+    assert.ok(failed.b.classList.contains("show"));
+  } finally {
+    timers.restore();
+  }
+});
+
+// -- caption styles ------------------------------------------------------------
+
+test("caption styles arrange the clock, today's date and the weather", () => {
+  const card = Object.create(Card.prototype);
+  const parts = ["location", "current_time", "current_date", "weather", "date"].map(field => ({
+    field, kind: ["current_time", "current_date", "weather"].includes(field) ? "live" : "photo", content: field,
+  }));
+  const shape = rows => JSON.stringify(rows.map(row =>
+    `${row.key}|${row.className}|${row.parts.map(part => `${part.field}${part.className ? `.${part.className}` : ""}`).join("+")}`));
+  assert.equal(shape(card._captionRows(parts, { style: "big_clock" })), JSON.stringify([
+    "location||location", "clock||current_time.cap-clock", "today|cap-row|current_date+weather", "date||date"]));
+  assert.equal(shape(card._captionRows(parts, { style: "big_clock_side" })), JSON.stringify([
+    "location||location", "current_date||current_date",
+    "clock|cap-row cap-clock-row|current_time.cap-clock+weather.cap-clock-weather", "date||date"]));
+  assert.equal(shape(card._captionRows(parts, { style: "inline" })), JSON.stringify([
+    "inline|cap-row cap-inline|location+current_time+current_date+weather+date"]));
+  assert.equal(shape(card._captionRows(parts, {})), JSON.stringify(parts.map(part => `${part.field}||${part.field}`)));
+});
+
+test("clock styles show the time without AM/PM, a short date and a weather icon", () => {
+  const card = Object.create(Card.prototype);
+  card._hass = {
+    locale: { language: "en-US" }, config: { time_zone: "UTC" },
+    states: {
+      "weather.home": { state: "sunny", attributes: { temperature: 71.6 } },
+      "sensor.outdoor": { state: "21.6", attributes: { unit_of_measurement: "°C" } },
+    },
+    formatEntityState: () => "Sunny", formatEntityAttributeValue: () => "71.6 °F",
+  };
+  const now = new Date("2026-08-07T22:45:00Z");
+  for (const style of ["big_clock", "big_clock_side"]) {
+    // The style sets the content and size, whatever else is configured.
+    const cap = card._normalizeCaption({ show: ["location"], style, weather_entity: "weather.home", font_size: "36px", font_weight: "bold" });
+    assert.equal(JSON.stringify(cap.show), '["current_date","current_time","weather"]');
+    const [today, time, weather] = card._captionLines({}, cap, now);
+    assert.equal(time, "10:45");
+    assert.equal(today, "Fri, Aug 7");
+    assert.equal(weather.icon, "yr/clearsky_day");
+    assert.equal(weather.text, "72°");
+    assert.equal(cap.font_size, "max(10px, 4cqmin)");
+    assert.equal(cap.font_weight, "bold");
+  }
+  assert.equal(card._normalizeCaption({ style: "big_clock" }).font_weight, "light");
+  assert.equal(card._normalizeCaption({ style: "big_clock_side", font_weight: "heavy" }).font_weight, "normal");
+  const large = card._normalizeCaption({ style: "big_clock", size: "large", current_date_format: "weekday", date_format: "year" });
+  assert.equal(large.font_size, "max(10px, 5.2cqmin)");
+  assert.equal(large.current_date_format, "weekday");
+  assert.equal(card._normalizeCaption({ style: "big_clock", date_format: "year" }).current_date_format, "weekday_short");
+  assert.equal(card._weatherCaption({ weather_entity: "sensor.outdoor" }, true), "22°");
+  const stacked = card._normalizeCaption({ show: ["current_time", "current_date"], size: "large" });
+  assert.match(card._captionLines({}, stacked, now)[0], /^10:45\sPM$/);
+  assert.equal(stacked.current_date_format, "medium");
+  assert.equal(stacked.font_size, "14px");
+  assert.equal(card._normalizeCaption({ show: ["date"], style: "portal" }).style, "stacked");
+});
+
+test("clock styles render their rows with the style's classes", () => withFakeDocument(() => {
+  const { card, container } = clockCaptionCard();
+  card.setConfig({ entity: "camera.test", captions: [
+    { style: "big_clock_side", weather_entity: "weather.home", position: "bottom-left" },
+    { show: ["location", "date"], style: "inline", position: "bottom-right", date_format: "relative" },
+  ] });
+  card._renderCaptions(slideCaption("Lake Tahoe"), false);
+  const [clockBox, photoBox] = captionBoxes(container.children[0]);
+  assert.ok(clockBox.classList.contains("cap-style-big_clock_side"));
+  // A soft shade behind the clock, only in the layer that never fades. It is
+  // drawn on the layer, since a region is too short for it and would cut it off.
+  const [live, photo] = container.children;
+  assert.match(live.style.backgroundImage, /^radial-gradient\(ellipse 80cqmin 52cqmin at 0% 100%,/);
+  assert.equal(photo.style.backgroundImage, "");
+  assert.ok([...live.children, ...photo.children].every(region => !region.style.backgroundImage));
+  const [today, clockRow] = clockBox.children;
+  assert.ok(today.textContent.length > 0 && !today.classList.contains("cap-row"));
+  assert.ok(clockRow.classList.contains("cap-clock-row"));
+  assert.equal(JSON.stringify(clockRow.children.map(part => part.className)), '["cap-part cap-clock","cap-part cap-clock-weather cap-with-icon"]');
+  assert.ok(photoBox.classList.contains("cap-align-right"));
+  const inline = captionBoxes(container.children[1])[1].children[0];
+  assert.ok(inline.classList.contains("cap-inline"));
+  assert.equal(inline.children[0].textContent, "Lake Tahoe");
+  // The weight sets the clock; the date and weather follow, never lighter than normal.
+  assert.equal(clockRow.children[0].style.fontWeight, "400");
+  assert.equal(clockBox.style.fontWeight, 400);
+  for (const [style, weight, clockWeight, textWeight] of [
+    ["big_clock", undefined, "300", 400], ["big_clock", "bold", "700", 700], ["big_clock_side", "light", "300", 400],
+  ]) {
+    card.setConfig({ entity: "camera.test", captions: [{ style, font_weight: weight, weather_entity: "weather.home" }] });
+    card._renderCaptions(slideCaption("Lake Tahoe"), false);
+    const box = captionBoxes(container.children[0])[0];
+    const clock = box.descendants().find(element => element.classList.contains("cap-clock"));
+    assert.equal(clock.style.fontWeight, clockWeight);
+    assert.equal(box.style.fontWeight, textWeight);
+  }
+}));
+
+test("the caption editor offers styles and keeps each style's defaults", () => {
+  const Editor = vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", context);
+  const editor = new Editor();
+  editor.setConfig({ entity: "camera.test", caption: { show: ["date", "location"], font_size: "18px", per_image: false } });
+  const field = editor._captionSchema().find(item => item.name === "caption_style");
+  assert.equal(JSON.stringify(field.selector.select.options.map(option => option.value)), '["stacked","inline","big_clock","big_clock_side"]');
+  assert.equal(editor._computeLabel({ name: "caption_style" }), "Style");
+  let saved;
+  editor.dispatchEvent = event => { saved = event.detail.config; };
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_style: "big_clock" } } });
+  // The style sets the content and size, so those settings are dropped.
+  assert.equal(JSON.stringify(saved.caption), '{"show":["current_date","current_time","weather"],"style":"big_clock"}');
+  assert.equal(editor._captionData(saved.caption).caption_current_date_format, "weekday_short");
+  assert.equal(editor._captionData(saved.caption).caption_font_weight, "light");
+  let names = editor._captionSchema(saved.caption).map(item => item.name);
+  assert.equal(JSON.stringify(names), JSON.stringify(["caption_enabled", "caption_position", "caption_style",
+    "caption_weather_entity", "caption_size", "caption_font_weight", "caption_current_date_format",
+    "caption_time_format", "caption_time_seconds", "caption_color", "caption_shadow"]));
+  assert.equal(editor._captionSchema(saved.caption).find(item => item.name === "caption_weather_entity").required, undefined);
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_weather_entity: "weather.home", caption_size: "large" } } });
+  assert.equal(saved.caption.weather_entity, "weather.home");
+  assert.equal(saved.caption.size, "large");
+  names = editor._captionSchema(saved.caption).map(item => item.name);
+  assert.ok(names.includes("caption_weather_icons") && !names.includes("caption_weather_display"));
+  // Each clock style has its own default weight; a chosen weight carries over.
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_style: "big_clock_side" } } });
+  assert.equal(saved.caption.font_weight, undefined);
+  assert.equal(editor._captionData(saved.caption).caption_font_weight, "normal");
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_font_weight: "bold" } } });
+  assert.equal(saved.caption.font_weight, "bold");
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_style: "big_clock" } } });
+  assert.equal(saved.caption.font_weight, "bold");
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_font_weight: "light" } } });
+  assert.equal(saved.caption.font_weight, undefined);
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_current_date_format: "medium" } } });
+  assert.equal(saved.caption.current_date_format, "medium");
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_current_date_format: "weekday_short" } } });
+  assert.equal(saved.caption.current_date_format, undefined);
+  editor._captionChanged(0, { stopPropagation() {}, detail: { value: { caption_style: "stacked" } } });
+  assert.equal(saved.caption.style, undefined);
+  assert.equal(saved.caption.size, undefined);
+  assert.equal(saved.caption.current_date_format, undefined);
+  assert.equal(JSON.stringify(saved.caption.show), '["current_date","current_time","weather"]');
+});
+
+test("the caption list hides the content picker for clock styles", () => {
+  const Editor = vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", context);
+  const editor = new Editor();
+  editor.setConfig({ entity: "camera.test", captions: [
+    { style: "big_clock_side", weather_entity: "weather.home" },
+    { show: ["date"], position: "bottom-right" },
+  ] });
+  const items = [0, 1].map(() => {
+    const nodes = { ".caption-title": {}, ".caption-meta": {}, summary: { setAttribute() {} },
+      ".caption-controls": {}, ".caption-options": {}, ".caption-content-selector": {} };
+    return { nodes, classList: { toggle() {} }, querySelector: selector => nodes[selector] };
+  });
+  editor.shadowRoot = { querySelector: () => ({ children: items }) };
+  const pickers = [];
+  editor._updateCaptionContentPicker = (_content, index) => pickers.push(index);
+  editor._renderCaptionEditors();
+  const [clock, photo] = items.map(item => item.nodes);
+  assert.equal(clock[".caption-meta"].textContent, "Big clock with weather, date above");
+  assert.equal(clock[".caption-content-selector"].hidden, true);
+  assert.equal(JSON.stringify(clock[".caption-controls"].schema.map(item => item.name)),
+    '["caption_enabled","caption_position","caption_style"]');
+  assert.equal(clock[".caption-options"].schema[0].name, "caption_weather_entity");
+  assert.equal(photo[".caption-content-selector"].hidden, false);
+  assert.equal(photo[".caption-options"].schema[0].name, "caption_date_format");
+  assert.equal(JSON.stringify(pickers), "[1]");
+});
+
+// -- screen-sized frames -------------------------------------------------------
+
+test("frames are requested at the card's size, rounded up to a step", () => {
+  const card = Object.create(Card.prototype);
+  card._config = { entity: "camera.test", fit: "contain" };
+  card._displayedPhotoIds = [];
+  card._hiddenRevision = 0;
+  card._hass = { states: { "camera.test": { attributes: {
+    frame_id: 3, hidden_revision: 0, displayed_photo_ids: ["p"], entity_picture: "/api/camera_proxy/camera.test?token=t&frame=3",
+  } } } };
+  const loads = [];
+  card._loadAndSwap = url => loads.push(url);
+  card._maybeSwap();
+  assert.equal(loads[0], "/api/camera_proxy/camera.test?token=t&frame=3");
+  context.devicePixelRatio = 1.25;
+  try {
+    Object.assign(card, { clientWidth: 1024, clientHeight: 640, _lastFrameId: null });
+    card._maybeSwap();
+    assert.equal(loads[1], "/api/camera_proxy/camera.test?token=t&frame=3&width=1280&height=800");
+    card._displayedPhotoIds = ["p"];
+    card._checkImageSize();
+    assert.equal(loads.length, 2);
+    Object.assign(card, { clientWidth: 1600, clientHeight: 1000 });
+    card._checkImageSize();
+    assert.equal(loads[2], "/api/camera_proxy/camera.test?token=t&frame=3&width=2560&height=1600");
+    // A smaller card keeps the sharper photo it already has.
+    Object.assign(card, { clientWidth: 800, clientHeight: 500 });
+    card._checkImageSize();
+    assert.equal(loads.length, 3);
+  } finally {
+    delete context.devicePixelRatio;
+  }
+});
+
+// -- languages ---------------------------------------------------------------
+
+const translationsDir = path.join(__dirname, "../custom_components/album_slideshow/www/translations");
+const languages = fs.readdirSync(translationsDir).map(name => name.replace(".json", ""));
+const readLanguage = language => JSON.parse(fs.readFileSync(path.join(translationsDir, `${language}.json`), "utf8"));
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+function newEditor() {
+  const Editor = vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", context);
+  return new Editor();
+}
+
+/** Run with one language loaded, as if its file had been fetched. */
+function withLanguage(language, run) {
+  context.testTable = readLanguage(language);
+  vm.runInContext(`translations.set("${language}", testTable)`, context);
+  try {
+    return run({ locale: { language } });
+  } finally {
+    vm.runInContext("translations.clear()", context);
+  }
+}
+
+/** Every English text the card and its editor can show. */
+function cardTexts() {
+  const texts = new Set();
+  for (const [, text] of source.matchAll(/(?:this\._t|localize)\((?:this\._hass, )?"([^"]+)"/g)) texts.add(text);
+  for (const [, name] of source.matchAll(/^const (\w+_OPTIONS) = \[/gm)) {
+    for (const option of vm.runInContext(name, context)) texts.add(option.label).add(option.key || option.label);
+  }
+  const editor = newEditor();
+  editor._t = text => { texts.add(text); return text; };
+  const names = new Set([...source.matchAll(/\bname: "(\w+)"/g)].map(match => match[1]));
+  for (const name of vm.runInContext("LIVE_FIELDS", context)) names.add(`live_${name}`);
+  for (const name of names) {
+    editor._computeLabel({ name });
+    editor._computeHelper({ name });
+  }
+  // Names, and labels that are the same in every language.
+  for (const name of ["Home Assistant", "ISO", "Meteocons", "Yr"]) texts.delete(name);
+  return texts;
+}
+
+test("each language file translates everything the card can show", () => {
+  assert.deepEqual(languages.sort(), [...vm.runInContext("TRANSLATED_LANGUAGES", context)].sort());
+  const texts = [...cardTexts(),
+    "Waiting for first frame...", "Preparing next photo...", "No matching photos", "All photos hidden",
+    "Camera not ready", "Failed to load slide", "Resume slideshow", "Pause slideshow", "Undo hide", "Close",
+    "Original video", "Transcoded video", "Video", "Mute video", "Unmute video"];
+  assert.ok(texts.length > 180);
+  const placeholders = text => (text.match(/\{\w+\}/g) || []).sort().join();
+  const english = Object.keys(readLanguage("de")).sort();
+  for (const language of languages) {
+    const table = readLanguage(language);
+    assert.deepEqual(texts.filter(text => !table[text]), [], language);
+    assert.deepEqual(Object.keys(table).sort(), english, language);
+    for (const [text, translated] of Object.entries(table)) assert.equal(placeholders(translated), placeholders(text), `${language}: ${text}`);
+  }
+});
+
+test("each language file covers the integration's setting options", () => {
+  const constants = fs.readFileSync(path.join(__dirname, "../custom_components/album_slideshow/const.py"), "utf8");
+  const values = [...constants.matchAll(/^(?:ORIENTATION_MISMATCH|ORDER|DATE_FILTER|MISSING_DATE|PAIR_PARTNER)_\w+ = "(\w+)"/gm)].map(match => match[1]);
+  assert.ok(values.length >= 20);
+  const humanize = vm.runInContext("humanizeOption", context);
+  const german = readLanguage("de");
+  assert.deepEqual(values.map(value => humanize(value)).filter(label => !german[label]), []);
+});
+
+test("the language follows the user's Home Assistant setting, then the browser", () => {
+  const language = hass => { context.hassUnderTest = hass; return vm.runInContext("cardLanguage(hassUnderTest)", context); };
+  assert.equal(language({ locale: { language: "es-419" }, language: "de" }), "es");
+  assert.equal(language({ language: "de" }), "de");
+  assert.equal(language({ locale: { language: "iw" } }), "he");
+  for (const [locale, expected] of [["zh-Hans", "zh-Hans"], ["zh-CN", "zh-Hans"], ["zh", "zh-Hans"], ["zh-Hant", "zh-Hant"],
+    ["zh-TW", "zh-Hant"], ["zh-HK", "zh-Hant"], ["pt", "pt"], ["pt-PT", "pt"], ["pt-BR", "pt-BR"], ["pt_br", "pt-BR"]]) {
+    assert.equal(language({ locale: { language: locale } }), expected);
+  }
+  context.navigator = { language: "sv-SE" };
+  try {
+    assert.equal(language(undefined), "sv");
+  } finally {
+    delete context.navigator;
+  }
+  assert.equal(language(undefined), "en");
+});
+
+test("text without a translation shows in English", () => withLanguage("de", hass => {
+  context.hassUnderTest = hass;
+  assert.equal(vm.runInContext('localize(hassUnderTest, "Cancel")', context), "Abbrechen");
+  assert.equal(vm.runInContext('localize(hassUnderTest, "Brand new text")', context), "Brand new text");
+  assert.equal(vm.runInContext('localize({ locale: { language: "ja" } }, "Cancel")', context), "Cancel");
+  assert.equal(vm.runInContext('localize(hassUnderTest, "Restore {name}", { name: "$& {count}.jpg" })', context), "$& {count}.jpg wiederherstellen");
+}));
+
+test("a language is fetched once, retried on failure, and applied when it arrives", async () => {
+  const timers = useFakeTimers();
+  const requests = [];
+  context.fetch = async url => {
+    requests.push(url);
+    return requests.length === 1 ? { ok: false } : { ok: true, json: async () => ({ Cancel: "Annulla" }) };
+  };
+  try {
+    const applied = [];
+    const first = {};
+    const second = {};
+    context.follow = (owner, language) => {
+      context.followOwner = owner;
+      context.followApply = () => applied.push([owner, language]);
+      vm.runInContext(`followLanguage(followOwner, { locale: { language: "${language}" } }, followApply)`, context);
+    };
+    context.follow(first, "it");
+    context.follow(second, "it");
+    context.follow(first, "it");
+    await flush();
+    assert.equal(requests.length, 1);
+    assert.deepEqual(applied, []);
+    timers.runAll();
+    await flush();
+    assert.deepEqual(applied, [[first, "it"], [second, "it"]]);
+    assert.match(requests[1], /^\/album_slideshow_static\/translations\/it\.json\?v=\d/);
+    // English needs no file; switching back to it still redraws.
+    context.follow({}, "en");
+    context.follow(first, "en");
+    await flush();
+    assert.equal(requests.length, 2);
+    assert.deepEqual(applied[2], [first, "en"]);
+  } finally {
+    timers.restore();
+    delete context.fetch;
+    delete context.follow;
+    vm.runInContext("translations.clear(); translationLoads.clear()", context);
+  }
+});
+
+test("the editor shows options, help and date examples in the user's language", () => withLanguage("de", hass => {
+  const editor = newEditor();
+  editor._hass = { ...hass, states: { "select.order": { state: "random", attributes: { options: ["random", "newest_taken", "future_option"] } } } };
+  editor.setConfig({ entity: "camera.test", caption: { show: ["date", "current_time"] } });
+  const field = name => editor._captionSchema().find(item => item.name === name).selector.select.options;
+  assert.equal(editor._schema()[1].title, "Darstellung");
+  assert.equal(editor._computeLabel({ name: "caption_position" }), "Position");
+  assert.equal(editor._computeHelper({ name: "caption_size" }), "Richtet sich nach der Größe der Karte.");
+  assert.equal(field("caption_position").find(option => option.value === "top-left").label, "Oben links");
+  assert.equal(field("caption_date_format").find(option => option.value === "full").label, "Vollständig (16. August 2014)");
+  assert.equal(JSON.stringify(editor._liveSelectOptions("select.order").map(option => option.label)),
+    '["Zufällig","Zuletzt aufgenommen","Future Option"]');
+}));
+
+test("the same English word can have a different translation in each list", () => withLanguage("sv", hass => {
+  const editor = newEditor();
+  editor._hass = hass;
+  const medium = name => vm.runInContext(name, context).find(option => option.value === "medium");
+  assert.equal(editor._optionLabel(medium("CAPTION_SIZE_OPTIONS")), "Medelstor");
+  assert.equal(editor._optionLabel(medium("CAPTION_WEIGHT_OPTIONS")), "Medium");
+  assert.equal(editor._optionLabel(medium("CAPTION_DATE_FORMAT_OPTIONS")), "Medellångt");
+  editor._hass = { locale: { language: "en" } };
+  assert.equal(editor._optionLabel(medium("CAPTION_WEIGHT_OPTIONS")), "Medium");
+}));
+
+test("English date examples read as before", () => {
+  const editor = newEditor();
+  editor._hass = { locale: { language: "en" } };
+  assert.equal(JSON.stringify(editor._dateFormatOptions().map(option => option.label)), JSON.stringify([
+    "Medium (Aug 16, 2014)", "Full (August 16, 2014)", "Month & year (August 2014)", "Year (2014)",
+    "Numeric (8/16/2014)", "Weekday (Saturday, August 16, 2014)", "Short weekday (Sat, Aug 16)",
+    "Relative (3 years ago)", "Date + relative (16 August 2014 - 3 years ago)",
+  ]));
+});
+
+test("custom date formats use the month form that follows a day", () => {
+  const card = Object.create(Card.prototype);
+  const date = "2014-08-16T12:00:00Z";
+  card._hass = { locale: { language: "pl" } };
+  assert.equal(card._formatDate(date, "D MMMM YYYY", "UTC"), "16 sierpnia 2014");
+  assert.equal(card._formatDate(date, "MMMM YYYY", "UTC"), "sierpień 2014");
+  card._hass = { locale: { language: "en" } };
+  assert.equal(card._formatDate(date, "D MMMM YYYY", "UTC"), "16 August 2014");
+  // Languages that write the month as a number after a day keep its name.
+  card._hass = { locale: { language: "ja" } };
+  assert.equal(card._formatDate(date, "D MMMM", "UTC"), "16 8月");
+});
+
+test("captions translate the video version and mark right-to-left languages", () => withFakeDocument(() => {
+  const frame = { video_version: "transcoded", video_bitrate_mbps: 3.1 };
+  const boxFor = hass => {
+    const { card, container } = captionCard({ caption: { show: ["video_version"] } }, hass);
+    card._renderCaptions({ caption_frames: [frame] }, false);
+    return captionBoxes(container.children[1])[0];
+  };
+  withLanguage("de", hass => {
+    const box = boxFor(hass);
+    assert.equal(box.textContent, "Transkodiertes Video · 3,1 Mbps");
+    assert.equal(box.classList.contains("cap-rtl"), false);
+  });
+  withLanguage("he", hass => {
+    const box = boxFor(hass);
+    assert.match(box.textContent, /^סרטון מקודד מחדש · /);
+    assert.equal(box.classList.contains("cap-rtl"), true);
+  });
+}));
+
+test("a weather icon leads its temperature in right-to-left captions", () => withFakeDocument(() => {
+  const partsFor = (language, style) => {
+    const { card, container } = captionCard({ caption: {
+      style, show: ["weather", "current_time"], weather_entity: "weather.home", weather_display: "icon_temperature",
+    } }, {
+      locale: { language },
+      states: { "weather.home": { entity_id: "weather.home", state: "sunny", attributes: { temperature: -5 } } },
+      formatEntityState: () => "sunny",
+      formatEntityAttributeValue: () => "-5 °C",
+    });
+    card._renderCaptions({ caption_frames: [{}] }, false);
+    const elements = captionBoxes(container.children[0])[0].descendants();
+    return {
+      withIcon: elements.filter(element => element.classList.contains("cap-with-icon")),
+      withoutIcon: elements.filter(element => /^\d+:\d\d/.test(element.textContent)),
+    };
+  };
+  for (const [style, temperature] of [["stacked", "-5 °C"], ["big_clock", "-5°"], ["big_clock_side", "-5°"]]) {
+    const hebrew = partsFor("he", style);
+    assert.equal(hebrew.withIcon.length, 1, style);
+    // The minus sign stays in front of the number. Hebrew formatting adds a direction mark to it.
+    assert.equal(hebrew.withIcon[0].textContent.replace("\u200e", ""), `\u2068${temperature}\u2069`);
+    assert.ok(hebrew.withoutIcon.every(element => !element.classList.contains("cap-with-icon")));
+    assert.equal(partsFor("en", style).withIcon[0].textContent, temperature);
+  }
+  assert.match(source, /\.cap-rtl \.cap-with-icon \{ direction: rtl;/);
+}));
+
+// -- hass.states is only read by ID --------------------------------------------
+
+/** States that can be read by ID; listing them throws and is recorded, in
+ * case the error is caught along the way. */
+function unlistableStates(states, listings) {
+  return new Proxy(states, { ownKeys() {
+    listings.push(new Error("hass.states was listed").stack);
+    throw new Error("hass.states was listed");
+  } });
+}
+
+/** A fake element that finds any child asked for, so a whole card can run. */
+class FakeHost extends FakeElement {
+  constructor(tag) {
+    super(tag);
+    this.found = new Map();
+    this.plays = 0;
+    this.style.setProperty = () => {};
+  }
+  querySelector(selector) {
+    if (!this.found.has(selector)) this.found.set(selector, new FakeHost());
+    return this.found.get(selector);
+  }
+  getElementById(id) { return this.querySelector(`#${id}`); }
+  querySelectorAll(selector) {
+    return selector === ".control-group" ? [this.querySelector("nav"), this.querySelector("visibility")] : [];
+  }
+  attachShadow() { this.shadowRoot = new FakeHost(); return this.shadowRoot; }
+  getAttribute(name) { return this[name] || null; }
+  setAttribute(name, value) { this[name] = value; }
+  removeAttribute(name) { delete this[name]; }
+  play() { this.plays += 1; return Promise.resolve(); }
+  pause() {}
+  load() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  dispatchEvent(event) { this.lastEvent = event; }
+}
+
+test("a card on a dashboard never lists hass.states", async () => {
+  const names = ["document", "Image", "ResizeObserver", "Event", "FakeHost"];
+  const previous = Object.fromEntries(names.map(name => [name, context[name]]));
+  const timers = useFakeTimers();
+  const images = [];
+  Object.assign(context, {
+    document: {
+      visibilityState: "visible",
+      createElement: tag => new FakeHost(tag), createTextNode: data => new FakeText(data),
+      addEventListener() {}, removeEventListener() {},
+    },
+    Image: class { constructor() { images.push(this); } },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    Event,
+    FakeHost,
+  });
+  try {
+    const listings = [];
+    const calls = [];
+    const states = {
+      "weather.home": { state: "sunny", attributes: { temperature: 71.6 } },
+      "sun.sun": { state: "above_horizon", attributes: {} },
+      "light.kitchen": { state: "off", attributes: {} },
+    };
+    const CardClass = vm.runInContext("createAlbumSlideshowCardClass(FakeHost)", context);
+    const card = new CardClass();
+    card.setConfig({
+      entity: "camera.album", tap_action: "more-info", photo_controls: "always", video_audio: "muted",
+      captions: [
+        { style: "big_clock", weather_entity: "weather.home" },
+        { show: ["location", "weather"], position: "bottom-right", weather_entity: "weather.home", weather_display: "icon_temperature" },
+      ],
+    });
+    const update = changes => {
+      Object.assign(states, changes);
+      card.hass = {
+        locale: { language: "en" }, config: { time_zone: "UTC" },
+        states: unlistableStates({ ...states }, listings),
+        formatEntityState: state => state.state,
+        formatEntityAttributeValue: state => `${state.attributes.temperature} °F`,
+        callWS: async message => {
+          calls.push(message.service || message.type);
+          if (message.type === "config/entity_registry/list") {
+            return [{ config_entry_id: "album", unique_id: "album_paused", entity_id: "switch.album_paused" }];
+          }
+          return { response: { total: 1, photos: [{ photo_id: "h", name: "Hidden", in_album: true }] } };
+        },
+      };
+      images.splice(0).forEach(image => image.onload());
+    };
+    const camera = (frame, attributes = {}) => ({ "camera.album": { entity_id: "camera.album", state: "idle", attributes: {
+      entry_id: "album", frame_id: frame, entity_picture: `/camera.jpg?frame=${frame}`, displayed_photo_ids: [`photo-${frame}`],
+      hidden_revision: 0, hidden_photo_count: 1, undo_hide_available: true, previous_frames_cached: 1, media_count: 9,
+      fill_mode: "blur", blur_brightness: 60, paused: false, pause_when_unwatched: true,
+      caption_frames: [{ location: `Place ${frame}` }], ...attributes,
+    } } });
+    const root = card.shadowRoot;
+    const captions = () => root.getElementById("captions").textContent;
+    const video = root.getElementById("video");
+    const controls = root.getElementById("photo-controls");
+    const press = async id => { controls.shadowRoot.getElementById(id).dispatch("click"); await flush(); };
+
+    card.isConnected = true;
+    card.connectedCallback();
+    update({});
+    assert.equal(root.getElementById("placeholder").textContent, "Entity not found: camera.album");
+
+    // Photos, with the clock and weather captions.
+    update(camera(1));
+    update(camera(2));
+    assert.match(captions(), /Place 2/);
+    assert.match(captions(), /72°/);
+    update({ "light.kitchen": { state: "on", attributes: {} } });
+    update({ "weather.home": { state: "partlycloudy", attributes: { temperature: 65 } } });
+    assert.match(captions(), /65°/);
+    update({ "sun.sun": { state: "below_horizon", attributes: {} } });
+    timers.runAll();
+
+    // Videos and Live Photos, playing and paused.
+    const clip = { media_kind: "video", video_url: "/clip.mp4" };
+    update(camera(3, clip));
+    assert.equal(video.src, "/clip.mp4");
+    assert.equal(video.plays, 1);
+    update(camera(3, { ...clip, paused: true }));
+    update(camera(3, clip));
+    assert.equal(video.plays, 2);
+    root.getElementById("sound").dispatch("click", { stopPropagation() {} });
+    update(camera(4, { media_kind: "live_photo", video_url: "/motion.mp4" }));
+    assert.equal(video.src, "/motion.mp4");
+
+    // The photo controls.
+    for (const id of ["next", "previous", "pause", "hide", "undo", "manage"]) await press(id);
+    for (const service of ["next_slide", "previous_slide", "turn_on", "hide_photo", "undo_hide", "list_hidden_photos"]) {
+      assert.ok(calls.includes(service), service);
+    }
+    assert.ok(calls.includes("album_slideshow/viewer_heartbeat"));
+
+    // Hidden, empty, reloading and missing cameras, then back again.
+    update(camera(5, { hidden_revision: 1 }));
+    update(camera(5, { hidden_revision: 1, displayed_photo_ids: [], empty_reason: "all_hidden" }));
+    assert.equal(root.getElementById("placeholder").textContent, "All photos hidden");
+    update({ "camera.album": { entity_id: "camera.album", state: "unavailable", attributes: {} } });
+    delete states["camera.album"];
+    update({});
+    assert.equal(root.getElementById("placeholder").textContent, "Entity not found: camera.album");
+    update(camera(6, { hidden_revision: 1 }));
+    assert.match(captions(), /Place 6/);
+
+    // A tap, a slide held back by it, and leaving and reopening the view.
+    root.querySelector("ha-card").dispatch("click");
+    assert.equal(card.lastEvent.type, "hass-more-info");
+    update(camera(7, { hidden_revision: 1 }));
+    timers.runAll();
+    card.isConnected = false;
+    card.disconnectedCallback();
+    card.isConnected = true;
+    card.connectedCallback();
+    update(camera(8, { hidden_revision: 1 }));
+
+    assert.deepEqual(listings, []);
+  } finally {
+    timers.restore();
+    Object.assign(context, previous);
+  }
+});
+
+test("the card picker and editor find cameras without listing hass.states", () => {
+  const listings = [];
+  const slideshow = id => ({ entity_id: id, state: "idle", attributes: { frame_id: 1 } });
+  const states = {
+    "camera.door": { entity_id: "camera.door", state: "idle", attributes: {} },
+    "camera.first": slideshow("camera.first"),
+    "camera.second": slideshow("camera.second"),
+  };
+  const entities = {
+    "camera.door": { platform: "generic" },
+    "sensor.first_photos": { platform: "album_slideshow" },
+    "camera.removed": { platform: "album_slideshow" },
+    "camera.first": { platform: "album_slideshow" },
+  };
+  const hass = { entities, states: unlistableStates(states, listings) };
+  assert.equal(Card.getStubConfig(hass).entity, "camera.first");
+  const editor = newEditor();
+  assert.equal(editor._countSlideshowCameras(), 0);
+  editor._hass = hass;
+  assert.equal(editor._countSlideshowCameras(), 1);
+  // A camera added while the editor is open is noticed.
+  editor._hass = { ...hass, entities: { ...entities, "camera.second": { platform: "album_slideshow" } } };
+  assert.equal(editor._countSlideshowCameras(), 2);
+  assert.deepEqual(listings, []);
+
+  // Without an entity registry, the states are all there is.
+  assert.equal(Card.getStubConfig({ states }).entity, "camera.first");
+  editor._hass = { states };
+  assert.equal(editor._countSlideshowCameras(), 2);
+  assert.equal(Card.getStubConfig(undefined).entity, "");
+});
+
+test("the card works on older tablets without Object.hasOwn", () => {
+  const old = vm.createContext({ console, setInterval: () => 0, clearInterval: () => {} });
+  vm.runInContext("delete Object.hasOwn;", old);
+  vm.runInContext(source.slice(0, source.indexOf("\ndefineAlbumSlideshowCards();")), old);
+  assert.equal(vm.runInContext('localize(null, "Hidden photos ({count})", { count: 2 })', old), "Hidden photos (2)");
+  assert.equal(vm.runInContext('localize(null, "{toString}")', old), "{toString}");
+  const OldCard = vm.runInContext("createAlbumSlideshowCardClass(class {})", old);
+  const card = Object.create(OldCard.prototype);
+  card.setConfig({ entity: "camera.test", captions: [{ show: ["date"] }, { style: "big_clock", size: "large" }] });
+  assert.equal(card._config.captions.length, 2);
+  assert.equal(card._config.captions[1].font_size, "max(10px, 5.2cqmin)");
+  const editor = new (vm.runInContext("createAlbumSlideshowCardEditorClass(class { attachShadow() {} })", old))();
+  assert.equal(editor._captionData({ style: "big_clock", size: "large" }).caption_size, "large");
+  assert.doesNotMatch(source, /Object\.hasOwn\(|structuredClone\(|\.replaceAll\(|\.at\(-?\d/);
 });

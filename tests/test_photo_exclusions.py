@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
@@ -13,6 +14,7 @@ from PIL import Image
 import pytest
 
 from custom_components.album_slideshow import camera, coordinator, google_scraper
+from custom_components.album_slideshow import video
 from custom_components.album_slideshow.store import SlideshowStore
 from custom_components.album_slideshow import _register_photo_services
 from custom_components import album_slideshow as integration
@@ -133,6 +135,52 @@ def test_custom_lookback_invalidates_playlist_and_preserves_hidden_photos(monkey
     asyncio.run(run())
 
 
+def test_a_photo_listed_twice_is_in_the_playlist_once(monkeypatch):
+    async def run():
+        items = [
+            _item("a", "https://example.test/a"),
+            _item("b", "https://example.test/b"),
+            _item("a", "https://example.test/a-renewed"),
+        ]
+        cam = await _camera(items, monkeypatch)
+        assert cam._effective_items() == items[:2]
+        assert cam.extra_state_attributes["media_count"] == 2
+
+    asyncio.run(run())
+
+
+def test_date_filtered_playlist_is_rebuilt_when_the_local_date_changes(monkeypatch):
+    async def run():
+        from custom_components.album_slideshow.const import DATE_FILTER_OFF, DATE_FILTER_ON_THIS_DAY
+
+        cam = await _camera([_item("photo-a")], monkeypatch)
+        zones = []
+        original = camera.playlist.filter_items
+
+        def spy(*args, **kwargs):
+            zones.append(kwargs["tz"])
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(camera.playlist, "filter_items", spy)
+        # 26 hours apart, so these two zones are never on the same date.
+        east, west = timezone(timedelta(hours=14)), timezone(timedelta(hours=-12))
+        monkeypatch.setattr(camera.dt_util, "DEFAULT_TIME_ZONE", east)
+        cam.store.date_filter = DATE_FILTER_ON_THIS_DAY
+        cam._effective_items()
+        cam._effective_items()
+        monkeypatch.setattr(camera.dt_util, "DEFAULT_TIME_ZONE", west)
+        cam._effective_items()
+        assert zones == [east, west]
+
+        cam.store.date_filter = DATE_FILTER_OFF
+        cam._effective_items()
+        monkeypatch.setattr(camera.dt_util, "DEFAULT_TIME_ZONE", east)
+        cam._effective_items()
+        assert zones == [east, west, west]
+
+    asyncio.run(run())
+
+
 def test_debug_overlay_rebuilds_buffers_without_changing_exclusions(monkeypatch):
     async def run():
         cam = await _camera([_item("photo-a")], monkeypatch)
@@ -187,7 +235,10 @@ def test_camera_metadata_attributes_follow_displayed_photos(monkeypatch, paired)
 
 def test_unload_stops_old_source_enrichment():
     async def run():
-        coord = SimpleNamespace(_cancel_enrichment=AsyncMock())
+        coord = SimpleNamespace(
+            async_cancel_startup_refresh=AsyncMock(),
+            _cancel_enrichment=AsyncMock(),
+        )
         hass = SimpleNamespace(
             data={integration.DOMAIN: {"entry": {"coordinator": coord}}},
             config_entries=SimpleNamespace(async_unload_platforms=AsyncMock(return_value=True)),
@@ -195,6 +246,7 @@ def test_unload_stops_old_source_enrichment():
 
         assert await integration.async_unload_entry(hass, SimpleNamespace(entry_id="entry"))
 
+        coord.async_cancel_startup_refresh.assert_awaited_once()
         coord._cancel_enrichment.assert_awaited_once()
         assert "entry" not in hass.data[integration.DOMAIN]
 
@@ -253,14 +305,16 @@ def test_hide_reuses_safe_preloaded_frame_without_rendering(monkeypatch):
 
 def test_hide_rejects_pairs_with_a_hidden_half_and_reuses_the_next_safe_pair(monkeypatch):
     async def run():
-        items = [_item(f"photo-{index}", f"https://example.com/{index}") for index in range(4)]
+        items = [_item(f"photo-{index}", f"https://example.com/{index}") for index in range(6)]
         for index, item in enumerate(items):
             item.description = f"Caption {index}"
         cam = await _camera(items, monkeypatch, paired=True)
-        unsafe = await cam._render_available_frame(cam._current_frame.cursor, items, advance=True)
+        unsafe = await cam._render_available_frame(
+            replace(cam._current_frame.cursor, index=1), items, advance=False
+        )
         safe = await cam._render_available_frame(unsafe.cursor, items, advance=True)
         assert unsafe.meta["photo_ids"] == [items[1].photo_id, items[2].photo_id]
-        assert safe.meta["photo_ids"] == [items[2].photo_id, items[3].photo_id]
+        assert safe.meta["photo_ids"] == [items[3].photo_id, items[4].photo_id]
         cam._next_frames.extend([unsafe, safe])
         renderer = AsyncMock(side_effect=AssertionError("A safe pair was already buffered"))
         cam._render_available_frame = renderer
@@ -270,8 +324,8 @@ def test_hide_rejects_pairs_with_a_hidden_half_and_reuses_the_next_safe_pair(mon
         renderer.assert_not_awaited()
         assert cam._framebuffer == safe.data
         assert cam._last_pair_frames == safe.meta["pair_frames"]
-        assert cam._index == 1
-        assert cam.extra_state_attributes["description"] == "Caption 2"
+        assert cam._index == 2
+        assert cam.extra_state_attributes["description"] == "Caption 3"
         assert cam.extra_state_attributes["displayed_photo_ids"] == safe.meta["photo_ids"]
         assert not cam._previous_frames
         assert not cam._next_frames
@@ -565,11 +619,11 @@ def test_hide_cancels_an_inflight_preload(monkeypatch):
         started = asyncio.Event()
         original_render = cam._render_available_frame
 
-        async def render(cursor, media, *, advance):
+        async def render(cursor, media, *, advance, partner=None):
             if advance:
                 started.set()
                 await asyncio.Event().wait()
-            return await original_render(cursor, media, advance=advance)
+            return await original_render(cursor, media, advance=advance, partner=partner)
 
         cam._render_available_frame = render
         preload = asyncio.create_task(cam._preload_loop(cam._timeline_generation))
@@ -657,6 +711,60 @@ def test_storage_load_failure_blocks_integration_startup(monkeypatch):
     constructor.assert_not_called()
 
 
+def test_google_startup_checks_album_metadata_before_background_refresh(monkeypatch):
+    events = []
+
+    class Store:
+        refresh_hours = 24
+
+        async def async_load_hidden_photos(self, _hass, _entry_id):
+            pass
+
+        async def async_load_position(self, _hass, _entry_id):
+            pass
+
+        def notify(self):
+            pass
+
+    class Coordinator:
+        def __init__(self, _hass, _entry, _store):
+            self.provider = coordinator.PROVIDER_GOOGLE_SHARED
+
+        async def async_prepare_startup(self):
+            events.append("metadata")
+            return True
+
+        async def async_config_entry_first_refresh(self):
+            events.append("awaited refresh")
+
+        def async_startup_refresh(self):
+            events.append("background refresh")
+
+    monkeypatch.setattr(integration, "_async_register_card", AsyncMock())
+    monkeypatch.setattr(integration, "_async_cleanup_legacy_entities", AsyncMock())
+    monkeypatch.setattr(integration, "_register_photo_services", lambda _hass: None)
+    monkeypatch.setattr(video, "async_register_video_view", lambda _hass: None)
+    monkeypatch.setattr(integration, "SlideshowStore", Store)
+    monkeypatch.setattr(coordinator, "AlbumCoordinator", Coordinator)
+    entry = SimpleNamespace(
+        entry_id="entry", title="Google photos", data={},
+        async_on_unload=lambda _callback: None,
+        add_update_listener=lambda _callback: None,
+    )
+    hass = SimpleNamespace(
+        data={},
+        services=SimpleNamespace(has_service=lambda *_args: True),
+        config_entries=SimpleNamespace(
+            async_forward_entry_setups=AsyncMock(
+                side_effect=lambda *_args: events.append("platforms")
+            )
+        ),
+    )
+
+    assert asyncio.run(integration.async_setup_entry(hass, entry))
+    assert events == ["metadata", "platforms", "background refresh"]
+
+
 def test_media_source_identity_uses_content_id_not_renewable_url(monkeypatch):
     import homeassistant.components as components
     from tests.test_media_source import _FakeMediaSource, _node
@@ -670,10 +778,10 @@ def test_media_source_identity_uses_content_id_not_renewable_url(monkeypatch):
     coord._internal_base_url = lambda: "http://ha.test"
 
     async def run():
-        coord._sign_media_path = lambda path: path + "?authSig=old"
         first = (await coord._update_media_source())["items"][0]
-        coord._sign_media_path = lambda path: path + "?authSig=new"
+        coord._internal_base_url = lambda: "http://other.test"
         second = (await coord._update_media_source())["items"][0]
+        assert "authSig" not in first.url
         assert first.url != second.url
         assert first.source_id == "media-source://test/photo"
         assert first.photo_id == second.photo_id

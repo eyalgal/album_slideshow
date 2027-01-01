@@ -1,0 +1,362 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "הוספת מצגת אלבום",
+        "description": "יש לבחור מקור למצגת.",
+        "data": {
+          "provider": "מקור"
+        }
+      },
+      "google_shared": {
+        "title": "Google Photos",
+        "description": "יש להדביק קישור לאלבום משותף ב-Google Photos. כדי לשלב כמה אלבומים משותפים במצגת אחת, יש להוסיף כל קישור בנפרד בעזרת כפתור ההוספה.",
+        "data": {
+          "album_name": "שם האלבום",
+          "album_url": "קישור לאלבום המשותף"
+        }
+      },
+      "local_folder": {
+        "title": "תיקייה מקומית",
+        "description": "יש לבחור נתיב של תיקייה במערכת הקבצים של Home Assistant. אפשר להשתמש ב-/local/... (מקביל ל-/config/www/...) או ב-/media/local/... לתיקיות מדיה שמחוברות מ-NAS. פרטים נוספים ב-README.",
+        "data": {
+          "album_name": "שם האלבום",
+          "local_path": "נתיב התיקייה",
+          "recursive": "כולל תיקיות משנה"
+        }
+      },
+      "media_source": {
+        "title": "מקור מדיה",
+        "description": "יש להדביק מזהה תוכן של מקור מדיה שמצביע על תיקייה, לדוגמה media-source://immich/SERVER_ID|people או media-source://media_source/local/Albums. אפשר לפתוח את התיקייה בדפדפן המדיה של Home Assistant ולהעתיק את מזהה ה-media-source:// שלה. שימו לב: לתמונות ממקורות מדיה אין נתוני EXIF, ולכן תאריך, GPS ותיאור אינם זמינים.",
+        "data": {
+          "album_name": "שם האלבום",
+          "media_content_id": "מזהה מקור המדיה (media-source://...)"
+        }
+      },
+      "immich": {
+        "title": "Immich",
+        "description": "התחברות ישירה לשרת Immich לקבלת כל נתוני התמונות (תאריך, מיקום, תיאור). יש ליצור מפתח API ב-Immich, תחת הגדרות חשבון > מפתחות API.",
+        "data": {
+          "immich_url": "כתובת Immich (לדוגמה http://192.168.1.10:2283)",
+          "immich_api_key": "מפתח API"
+        }
+      },
+      "immich_select": {
+        "title": "מקור Immich",
+        "description": "אפשר לסמן כל שילוב של אלבומים, אנשים ומועדפים, והם יאוחדו למצגת אחת. בכל רשימה אפשר לחפש או לבחור הכול. אם הכול נשאר ריק, יוצגו כל התמונות. למתקדמים: אפשר להוסיף מסנן חיפוש של Immich (JSON) כדי לכלול גם את התוצאות שלו; דוגמאות ב-README.",
+        "data": {
+          "album_name": "שם",
+          "albums": "אלבומים",
+          "people": "אנשים",
+          "favorites": "כולל מועדפים",
+          "immich_filter": "מסנן חיפוש נוסף (JSON, אופציונלי)",
+          "immich_image_size": "איכות תמונה",
+          "immich_include_videos": "כולל סרטונים (מופעלים בכרטיס Album Slideshow)",
+          "immich_live_photos": "הפעלת התנועה ב-Live Photos (מופעלת בכרטיס Album Slideshow)"
+        }
+      },
+      "photoprism": {
+        "title": "PhotoPrism",
+        "description": "התחברות ישירה לשרת PhotoPrism לקבלת כל נתוני התמונות (תאריך, מיקום, תיאור). אפשר להשתמש בסיסמת אפליקציה (הגדרות > חשבון > אפליקציות ומכשירים) או בשם משתמש וסיסמה. הסיסמה נשארת בצד השרת ולעולם לא מגיעה לדפדפן.",
+        "data": {
+          "photoprism_url": "כתובת PhotoPrism (לדוגמה http://192.168.1.10:2342)",
+          "photoprism_auth_method": "אימות",
+          "photoprism_token": "סיסמת אפליקציה (עבור סיסמת אפליקציה)",
+          "photoprism_username": "שם משתמש (עבור שם משתמש + סיסמה)",
+          "photoprism_password": "סיסמה (עבור שם משתמש + סיסמה)"
+        }
+      },
+      "photoprism_select": {
+        "title": "מקור PhotoPrism",
+        "description": "אפשר לסמן כל שילוב של אלבומים, אנשים ומועדפים, והם יאוחדו למצגת אחת. בכל רשימה אפשר לחפש או לבחור הכול. אם הכול נשאר ריק, יוצגו כל התמונות. למתקדמים: אפשר להוסיף שאילתת חיפוש של PhotoPrism כדי לכלול גם את התוצאות שלה; דוגמאות ב-README.",
+        "data": {
+          "album_name": "שם",
+          "albums": "אלבומים",
+          "people": "אנשים",
+          "favorites": "כולל מועדפים",
+          "photoprism_filter": "שאילתת חיפוש נוספת (אופציונלי)",
+          "photoprism_image_size": "איכות תמונה"
+        }
+      },
+      "icloud": {
+        "title": "אלבום משותף ב-iCloud",
+        "description": "יש להדביק את הקישור הציבורי לאלבום משותף ב-iCloud (באפליקציית התמונות פותחים את האלבום, מקישים על סמל השיתוף ומעתיקים את הקישור לאתר הציבורי). גם הקישורים הישנים (icloud.com/sharedalbum) וגם החדשים (photos.icloud.com/shared/album) עובדים. אין צורך ב-Apple ID או בסיסמה; הקישור עצמו נותן את הגישה. תאריך הצילום מתקבל, אבל Apple לא כוללת מיקום באלבומים משותפים.",
+        "data": {
+          "album_name": "שם האלבום",
+          "icloud_url": "קישור לאלבום המשותף",
+          "icloud_image_size": "איכות תמונה"
+        }
+      },
+      "synology": {
+        "title": "Synology Photos",
+        "description": "התחברות לחבילת Photos ב-NAS של Synology. יש להזין את כתובת ה-DSM ברשת שלך (לדוגמה http://192.168.1.10:5000 או https://192.168.1.10:5001; כתובות QuickConnect אינן נתמכות) וחשבון. אם בחשבון מופעל אימות דו-שלבי, יש להזין פעם אחת גם קוד עדכני בן 6 ספרות; לאחר מכן נשמר אסימון של מכשיר מהימן, כך שרענונים עתידיים לא ידרשו קוד. יש לבחור אישי עבור התמונות והאלבומים שלך (כאן מופיעים גם אלבומים ששותפו איתך), או מרחב משותף כדי להציג את כל התמונות בספרייה המשותפת, אם היא מופעלת ב-NAS. טיפ: עדיף להשתמש בחשבון ייעודי ל-Photos ולא בחשבון מנהל.",
+        "data": {
+          "synology_url": "כתובת DSM",
+          "synology_username": "שם משתמש",
+          "synology_password": "סיסמה",
+          "synology_space": "ספרייה",
+          "otp_code": "קוד אימות דו-שלבי (רק אם מופעל)"
+        }
+      },
+      "synology_select": {
+        "title": "מקור Synology",
+        "description": "יש לבחור מה להציג. אפשר לסמן כל שילוב של מועדפים, אלבומים, אנשים, מקומות, תגיות ונושאים, והם יאוחדו למצגת אחת. אם הכול נשאר ריק, יוצגו כל התמונות במרחב הזה.",
+        "data": {
+          "album_name": "שם האלבום",
+          "favorites": "מועדפים",
+          "albums": "אלבומים",
+          "people": "אנשים",
+          "places": "מקומות",
+          "tags": "תגיות",
+          "subjects": "נושאים",
+          "synology_image_size": "איכות תמונה"
+        }
+      },
+      "synology_shared": {
+        "title": "מרחב משותף של Synology",
+        "description": "המצגת הזו מציגה את כל התמונות במרחב המשותף, ואי אפשר לצמצם אותה לאלבומים, לאנשים או לתגיות. עבור אלבומים שמישהו שיתף איתך, יש לסגור את החלון ולהוסיף את השילוב שוב עם אישי.",
+        "data": {
+          "album_name": "שם האלבום",
+          "synology_image_size": "איכות תמונה"
+        }
+      },
+      "ugreen": {
+        "title": "UGREEN NAS (UGOS Photos)",
+        "description": "ניסיוני: התחברות לאפליקציית Photos ב-NAS של UGREEN (UGOS Pro). יש להזין את כתובת ה-NAS כולל הפורט (לדוגמה https://192.168.1.10:9443) וחשבון. המקור הזה משתמש ב-API לא מתועד שפוענח בהנדסה לאחור, והוא עלול להפסיק לעבוד בעדכוני UGOS עתידיים.",
+        "data": {
+          "ugreen_url": "כתובת NAS",
+          "ugreen_username": "שם משתמש",
+          "ugreen_password": "סיסמה",
+          "ugreen_verify_ssl": "בדיקת אישור SSL"
+        }
+      },
+      "ugreen_select": {
+        "title": "אלבום UGREEN",
+        "description": "יש לבחור את האלבום ב-UGOS Photos שיוצג.",
+        "data": {
+          "ugreen_album_uuid": "אלבום"
+        }
+      },
+      "nextcloud": {
+        "title": "Nextcloud",
+        "description": "יש לבחור איך להתחבר: תיקיית WebDAV עם התחברות בקבצים שלך ב-Nextcloud, או קישור שיתוף ציבורי לאלבום ב-Nextcloud Photos.",
+        "data": {
+          "nextcloud_auth_mode": "סוג החיבור"
+        }
+      },
+      "nextcloud_folder": {
+        "title": "תיקייה ב-Nextcloud",
+        "description": "התחברות לתיקייה בקבצים שלך ב-Nextcloud דרך WebDAV. יש להזין את כתובת השרת (לדוגמה http://192.168.1.10, או דומיין ה-Nextcloud שלך ב-HTTPS), שם משתמש וסיסמת אפליקציה (אפשר ליצור אותה תחת הגדרות > אבטחה > מכשירים והתחברויות; לא הסיסמה הרגילה שלך). יש לציין נתיב תיקייה (לדוגמה Photos/Family), או להשאיר ריק כדי להשתמש בתיקיית השורש של הקבצים. כדי להציג גם תיקיות משנה, יש להפעיל את האפשרות כולל תיקיות משנה.",
+        "data": {
+          "album_name": "שם האלבום",
+          "nextcloud_url": "כתובת השרת",
+          "nextcloud_username": "שם משתמש",
+          "nextcloud_password": "סיסמת אפליקציה",
+          "nextcloud_folder": "נתיב התיקייה (אופציונלי)",
+          "nextcloud_recursive": "כולל תיקיות משנה",
+          "nextcloud_image_size": "איכות תמונה"
+        }
+      },
+      "ente": {
+        "title": "אלבום ציבורי ב-Ente Photos",
+        "description": "יש להדביק קישור לאלבום ציבורי ב-Ente, לדוגמה {example_url}. חשוב להעתיק את הקישור המלא, כולל החלק שאחרי #; זה מפתח הפענוח, ובלעדיו אי אפשר לקרוא את האלבום. אין צורך בחשבון Ente או בסיסמה. יש להשאיר את כתובת ה-API ריקה, אלא אם Ente מותקן בשרת שלך.",
+        "data": {
+          "album_name": "שם האלבום",
+          "ente_url": "קישור שיתוף לאלבום",
+          "ente_image_size": "איכות תמונה",
+          "ente_api_origin": "כתובת API (רק להתקנה עצמית)"
+        }
+      },
+      "nextcloud_public": {
+        "title": "קישור לאלבום ציבורי ב-Nextcloud",
+        "description": "יש להדביק קישור שיתוף ציבורי לאלבום ב-Nextcloud Photos (מתפריט השיתוף באפליקציית Photos). אין צורך להתחבר; הקישור עצמו נותן את הגישה.",
+        "data": {
+          "album_name": "שם האלבום",
+          "nextcloud_url": "קישור שיתוף לאלבום",
+          "nextcloud_image_size": "איכות תמונה"
+        }
+      }
+    },
+    "error": {
+      "invalid_album_url": "זה לא נראה כמו קישור לאלבום משותף ב-Google Photos.",
+      "invalid_path": "הנתיב ריק או לא תקין.",
+      "invalid_media_source": "זה לא נראה כמו מזהה של מקור מדיה (הוא צריך להתחיל ב-media-source://).",
+      "immich_cannot_connect": "לא ניתן להתחבר ל-Immich. יש לבדוק את הכתובת ואת מפתח ה-API.",
+      "immich_invalid_auth": "שרת Immich דחה את מפתח ה-API. יש לבדוק שהוא תקף ושההרשאות שלו כוללות server.about, album.read ו-person.read.",
+      "immich_no_content": "לא נמצאו אלבומים או אנשים עם שם בשרת Immich הזה.",
+      "immich_filter_required": "חיפוש מותאם אישית דורש מסנן JSON.",
+      "immich_filter_invalid": "המסנן חייב להיות אובייקט JSON תקין. דוגמאות ב-README.",
+      "immich_people_required": "יש לבחור לפחות אדם אחד עבור המקור אנשים.",
+      "immich_albums_required": "יש לבחור לפחות אלבום אחד עבור המקור אלבומים.",
+      "photoprism_cannot_connect": "לא ניתן להתחבר ל-PhotoPrism. יש לבדוק את הכתובת ואת פרטי ההתחברות.",
+      "photoprism_token_required": "יש להזין סיסמת אפליקציה, או לעבור לשם משתמש + סיסמה.",
+      "photoprism_user_required": "יש להזין שם משתמש וסיסמה, או לעבור לסיסמת אפליקציה.",
+      "invalid_icloud_url": "זה לא נראה כמו קישור לאלבום משותף ב-iCloud.",
+      "icloud_cannot_connect": "לא ניתן לגשת לאלבום. יש לבדוק שהקישור הוא לשיתוף ציבורי פעיל.",
+      "synology_cannot_connect": "לא ניתן להתחבר ל-Synology. יש לבדוק את הכתובת, שם המשתמש והסיסמה.",
+      "synology_quickconnect": "כתובות QuickConnect אינן נתמכות. יש להזין את כתובת ה-NAS ברשת שלך, לדוגמה http://192.168.1.10:5000 או https://192.168.1.10:5001.",
+      "synology_url_scheme": "הכתובת צריכה לכלול http:// או https://, לדוגמה http://192.168.1.10:5000.",
+      "synology_otp_required": "החשבון הזה דורש קוד אימות דו-שלבי. יש להזין קוד עדכני בן 6 ספרות כדי להמשיך.",
+      "synology_shared_unavailable": "לא ניתן לגשת למרחב המשותף. יש להפעיל אותו ב-Synology Photos ולוודא שלחשבון הזה יש גישה אליו, או לבחור אישי במקום.",
+      "nextcloud_cannot_connect": "לא ניתן להתחבר ל-Nextcloud. יש לבדוק את הכתובת, שם המשתמש, סיסמת האפליקציה ונתיב התיקייה.",
+      "invalid_nextcloud_url": "זה לא נראה כמו קישור לאלבום ציבורי ב-Nextcloud Photos.",
+      "nextcloud_public_cannot_connect": "לא ניתן להתחבר לאלבום ה-Nextcloud. יש לבדוק שהקישור עדיין תקף.",
+      "invalid_ente_url": "זה לא נראה כמו קישור לאלבום ציבורי ב-Ente. הוא צריך להיראות כך: {example_url}, כולל החלק שאחרי #.",
+      "ente_cannot_connect": "לא ניתן לפתוח את אלבום ה-Ente. ייתכן שתוקף הקישור פג, שהוא בוטל או שהוא מוגן בסיסמה.",
+      "ugreen_cannot_connect": "לא ניתן להתחבר ל-NAS של UGREEN. יש לבדוק את הכתובת, שם המשתמש והסיסמה. אם ה-NAS משתמש באישור בחתימה עצמית, יש לכבות את בדיקת אישור SSL.",
+      "ugreen_no_albums": "לא נמצאו אלבומים ב-NAS הזה של UGREEN."
+    }
+  },
+  "options": {
+    "step": {
+      "google_metadata": {
+        "title": "נתונים ופרטיות ב-Google Photos",
+        "description": "תיאורי התמונות, פרטי המצלמה ונתוני החשיפה מתקבלים מממשק ציבורי לא מתועד של Google, ללא התחברות לחשבון Google. התוצאות נשמרות במטמון; אם חסרים נתונים, המצגת עדיין נטענת.\n\nקריאת ה-GPS מהתמונות המקוריות היא אפשרות נפרדת, והיא כבויה כברירת מחדל. היא קוראת עד 256 KB לכל תמונה. Google כוללת GPS בתמונות מקוריות משותפות רק כששיתוף המיקום מופעל באלבום, ואז כל מי שיש לו את הקישור לאלבום יכול לראות את המיקום המדויק. אחרי שינוי של שיתוף המיקום באלבום, יש לכבות את האפשרות הזו ולהפעיל אותה שוב כדי לסרוק מחדש. הקואורדינטות נשמרות ב-Home Assistant ומוצגות במאפייני המצלמה. מיקומים ש-Google הוסיפה או העריכה אינם כלולים.\n\nגם חיפוש שמות המקומות כבוי כברירת מחדל. הוא דורש קריאת GPS מהתמונות המקוריות ושולח קואורדינטות לשירות הציבורי Nominatim של OpenStreetMap. כיבוי קריאת ה-GPS מסתיר את הקואורדינטות ואת שמות המקומות ועוצר את שני החיפושים; הוא לא מוחק היסטוריה או גיבויים קודמים.",
+        "data": {
+          "google_metadata": "קבלת נתוני התמונות (ניסיוני)",
+          "google_location": "קריאת GPS מהתמונות המקוריות (אופציונלי)",
+          "reverse_geocode": "חיפוש שמות מקומות לפי GPS דרך OpenStreetMap (אופציונלי)",
+          "hide_home_country": "הסתרת המדינה במקומות שנמצאים במדינה שלך"
+        }
+      },
+      "init": {
+        "title": "אפשרויות מיקום ופרטיות",
+        "description": "קואורדינטות ה-GPS מנתוני ה-EXIF של התמונות נשלחות לשירות הציבורי Nominatim של OpenStreetMap כדי למצוא שם מקום קריא. הקואורדינטות מעוגלות לכ-100 מטר לפני החיפוש ונשמרות בדיסק. כיבוי האפשרות משאיר את הקואורדינטות אצלך בלבד; המאפיינים של קווי הרוחב והאורך פועלים בכל מקרה.",
+        "data": {
+          "reverse_geocode": "מציאת שמות מקומות לקואורדינטות GPS מ-EXIF דרך OpenStreetMap",
+          "hide_home_country": "הסתרת המדינה במקומות שנמצאים במדינה שלך"
+        }
+      },
+      "immich_select": {
+        "title": "מקור Immich",
+        "description": "כאן אפשר לשנות אילו אלבומים, אנשים ומועדפים המצגת מציגה. השמירה טוענת את המצגת מחדש; הישויות, ההגדרות והתמונות המוסתרות נשמרות.",
+        "data": {
+          "album_name": "שם",
+          "albums": "אלבומים",
+          "people": "אנשים",
+          "favorites": "כולל מועדפים",
+          "immich_filter": "מסנן חיפוש נוסף (JSON, אופציונלי)",
+          "immich_image_size": "איכות תמונה",
+          "immich_include_videos": "כולל סרטונים (מופעלים בכרטיס Album Slideshow)",
+          "immich_live_photos": "הפעלת התנועה ב-Live Photos (מופעלת בכרטיס Album Slideshow)",
+          "reverse_geocode": "חיפוש מיקומי GPS מ-EXIF דרך OpenStreetMap",
+          "hide_home_country": "הסתרת המדינה במקומות שנמצאים במדינה שלך",
+          "osm_place_names": "שימוש בשמות המקומות של OpenStreetMap במקום אלה של Immich"
+        }
+      },
+      "connection": {
+        "title": "חיבור ל-Immich",
+        "description": "כתובת ה-Immich או מפתח ה-API השמורים כבר לא עובדים. יש לעדכן אותם כדי להמשיך.",
+        "data": {
+          "immich_url": "כתובת Immich (לדוגמה http://192.168.1.10:2283)",
+          "immich_api_key": "מפתח API"
+        }
+      },
+      "google_menu": {
+        "title": "Google Photos",
+        "menu_options": {
+          "google_albums": "אלבומים משותפים",
+          "google_metadata": "נתוני התמונות ופרטיות"
+        }
+      },
+      "google_albums": {
+        "title": "אלבומים משותפים",
+        "description": "הוספה או הסרה של קישורים לאלבומים משותפים ב-Google Photos. התמונות מכל האלבומים מאוחדות למצגת אחת; תמונה שנמצאת ביותר מאלבום אחד מוצגת פעם אחת. ההגדרות והתמונות המוסתרות נשמרות גם כשמשנים את הרשימה.",
+        "data": {
+          "album_urls": "קישור לאלבום המשותף"
+        }
+      }
+    },
+    "error": {
+      "immich_cache_clear_failed": "לא ניתן לנקות את המטמון של מקור התמונות הקודם. הגדרות המקור לא השתנו. יש לנסות שוב.",
+      "immich_cannot_connect": "לא ניתן להתחבר ל-Immich. יש לבדוק את הכתובת ואת מפתח ה-API.",
+      "immich_invalid_auth": "שרת Immich דחה את מפתח ה-API. יש לבדוק שהוא תקף ושההרשאות שלו כוללות server.about, album.read ו-person.read.",
+      "immich_filter_invalid": "המסנן חייב להיות אובייקט JSON תקין. דוגמאות ב-README.",
+      "invalid_album_url": "זה לא נראה כמו קישור לאלבום משותף ב-Google Photos.",
+      "google_cache_clear_failed": "לא ניתן לנקות את התמונות השמורות מהאלבומים הקודמים. רשימת האלבומים לא השתנתה. יש לנסות שוב."
+    }
+  },
+  "selector": {
+    "provider": {
+      "options": {
+        "google_shared": "Google Photos",
+        "local_folder": "תיקייה מקומית",
+        "immich": "Immich (API ישיר, כל הנתונים)",
+        "photoprism": "PhotoPrism (API ישיר, כל הנתונים)",
+        "icloud": "אלבום משותף ב-iCloud",
+        "synology": "Synology Photos (API ישיר, כל הנתונים)",
+        "nextcloud": "Nextcloud (תיקיית WebDAV או קישור לאלבום ציבורי)",
+        "ente": "Ente Photos (קישור לאלבום ציבורי)",
+        "ugreen": "UGREEN NAS (UGOS Photos, ניסיוני)",
+        "media_source": "מקור מדיה (כל מקור, ללא נתוני תמונה)"
+      }
+    },
+    "albums": {
+      "options": {
+        "all_albums": "בחירת כל האלבומים"
+      }
+    },
+    "people": {
+      "options": {
+        "all_people": "בחירת כל האנשים"
+      }
+    },
+    "immich_image_size": {
+      "options": {
+        "preview": "תצוגה מקדימה",
+        "fullsize": "גודל מלא",
+        "original": "מקורי"
+      }
+    },
+    "photoprism_auth_method": {
+      "options": {
+        "app_password": "סיסמת אפליקציה (מומלץ)",
+        "user_password": "שם משתמש + סיסמה"
+      }
+    },
+    "photoprism_image_size": {
+      "options": {
+        "fit_1280": "תצוגה מקדימה (1280px)",
+        "fit_1920": "גודל מלא (1920px)",
+        "fit_2560": "רמת פירוט גבוהה (2560px)"
+      }
+    },
+    "icloud_image_size": {
+      "options": {
+        "full": "גודל מלא (הכי מתאים למצגת)",
+        "preview": "תצוגה מקדימה (תמונה ממוזערת, הכי מהיר)"
+      }
+    },
+    "synology_space": {
+      "options": {
+        "personal": "אישי (התמונות שלך ואלבומים ששותפו איתך)",
+        "shared": "מרחב משותף (כל התמונות שבו)"
+      }
+    },
+    "synology_image_size": {
+      "options": {
+        "xl": "גדול (הכי מתאים למצגת)",
+        "m": "בינוני",
+        "sm": "קטן (תמונה ממוזערת, הכי מהיר)"
+      }
+    },
+    "nextcloud_auth_mode": {
+      "options": {
+        "folder": "תיקיית WebDAV עם התחברות",
+        "public_link": "קישור לאלבום ציבורי"
+      }
+    },
+    "nextcloud_image_size": {
+      "options": {
+        "preview": "תצוגה מקדימה (המצגת החלקה ביותר)",
+        "original": "מקורי (איכות מלאה, איטי יותר)"
+      }
+    },
+    "ente_image_size": {
+      "options": {
+        "full": "איכות מלאה (הקובץ המקורי)",
+        "preview": "תצוגה מקדימה (מהיר יותר, פחות חד)"
+      }
+    }
+  }
+}

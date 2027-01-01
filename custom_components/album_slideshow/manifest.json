@@ -1,6 +1,7 @@
 {
   "domain": "album_slideshow",
   "name": "Album Slideshow Camera",
+  "categories": ["productivity_information.documents_photos"],
   "codeowners": ["@eyalgal"],
   "config_flow": true,
   "dependencies": ["http", "frontend", "media_source"],
@@ -8,5 +9,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/eyalgal/album_slideshow/issues",
   "requirements": ["PyNaCl>=1.5.0"],
-  "version": "1.16.0"
+  "version": "1.20.2"
 }

@@ -1,0 +1,362 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Adicionar apresentação de álbum",
+        "description": "Escolha uma origem para a apresentação.",
+        "data": {
+          "provider": "Origem"
+        }
+      },
+      "google_shared": {
+        "title": "Google Fotos",
+        "description": "Cole o link de um álbum compartilhado do Google Fotos. Para combinar vários álbuns compartilhados em uma única apresentação, adicione cada link separadamente com o botão Adicionar.",
+        "data": {
+          "album_name": "Nome do álbum",
+          "album_url": "Link do álbum compartilhado"
+        }
+      },
+      "local_folder": {
+        "title": "Pasta local",
+        "description": "Escolha o caminho de uma pasta no sistema de arquivos do Home Assistant. Use /local/... (corresponde a /config/www/...) ou /media/local/... para pastas de mídia montadas de um NAS. Consulte o README para mais detalhes.",
+        "data": {
+          "album_name": "Nome do álbum",
+          "local_path": "Caminho da pasta",
+          "recursive": "Incluir subpastas"
+        }
+      },
+      "media_source": {
+        "title": "Fonte de mídia",
+        "description": "Cole o ID de conteúdo de uma fonte de mídia que aponte para uma pasta, por exemplo media-source://immich/SERVER_ID|people ou media-source://media_source/local/Albums. Abra a pasta no navegador de mídia do Home Assistant e copie o ID media-source:// dela. Observação: fotos de fontes de mídia não têm dados EXIF, por isso data, GPS e descrição não estão disponíveis.",
+        "data": {
+          "album_name": "Nome do álbum",
+          "media_content_id": "ID da fonte de mídia (media-source://...)"
+        }
+      },
+      "immich": {
+        "title": "Immich",
+        "description": "Conecte-se diretamente ao seu servidor Immich para obter todos os metadados das fotos (data, local, descrição). Crie uma chave de API no Immich em Configurações da conta > Chaves de API.",
+        "data": {
+          "immich_url": "URL do Immich (ex.: http://192.168.1.10:2283)",
+          "immich_api_key": "Chave de API"
+        }
+      },
+      "immich_select": {
+        "title": "Origem do Immich",
+        "description": "Marque qualquer combinação de álbuns, pessoas e favoritos; eles são reunidos em uma única apresentação. Em cada lista é possível pesquisar ou selecionar tudo. Deixe tudo vazio para mostrar todas as fotos. Avançado: adicione um filtro de pesquisa do Immich (JSON) para incluir também esses resultados; há exemplos no README.",
+        "data": {
+          "album_name": "Nome",
+          "albums": "Álbuns",
+          "people": "Pessoas",
+          "favorites": "Incluir favoritos",
+          "immich_filter": "Filtro de pesquisa adicional (JSON, opcional)",
+          "immich_image_size": "Qualidade da imagem",
+          "immich_include_videos": "Incluir vídeos (reproduzidos pelo cartão Album Slideshow)",
+          "immich_live_photos": "Reproduzir o movimento das Live Photos (pelo cartão Album Slideshow)"
+        }
+      },
+      "photoprism": {
+        "title": "PhotoPrism",
+        "description": "Conecte-se diretamente ao seu servidor PhotoPrism para obter todos os metadados das fotos (data, local, descrição). Use uma senha de aplicativo (Configurações > Conta > Aplicativos e dispositivos) ou seu nome de usuário e senha. A senha fica no servidor e nunca chega ao navegador.",
+        "data": {
+          "photoprism_url": "URL do PhotoPrism (ex.: http://192.168.1.10:2342)",
+          "photoprism_auth_method": "Autenticação",
+          "photoprism_token": "Senha de aplicativo (para Senha de aplicativo)",
+          "photoprism_username": "Nome de usuário (para Nome de usuário + senha)",
+          "photoprism_password": "Senha (para Nome de usuário + senha)"
+        }
+      },
+      "photoprism_select": {
+        "title": "Origem do PhotoPrism",
+        "description": "Marque qualquer combinação de álbuns, pessoas e favoritos; eles são reunidos em uma única apresentação. Em cada lista é possível pesquisar ou selecionar tudo. Deixe tudo vazio para mostrar todas as fotos. Avançado: adicione uma pesquisa do PhotoPrism para incluir também esses resultados; há exemplos no README.",
+        "data": {
+          "album_name": "Nome",
+          "albums": "Álbuns",
+          "people": "Pessoas",
+          "favorites": "Incluir favoritos",
+          "photoprism_filter": "Pesquisa adicional (opcional)",
+          "photoprism_image_size": "Qualidade da imagem"
+        }
+      },
+      "icloud": {
+        "title": "Álbum compartilhado do iCloud",
+        "description": "Cole o link público de um álbum compartilhado do iCloud (no app Fotos, abra o álbum, toque no ícone de compartilhar e copie o link do site público). Funcionam tanto os links antigos (icloud.com/sharedalbum) quanto os novos (photos.icloud.com/shared/album). Não é preciso ter conta Apple nem senha; o próprio link dá acesso. A data da foto é obtida, mas a Apple não inclui o local em álbuns compartilhados.",
+        "data": {
+          "album_name": "Nome do álbum",
+          "icloud_url": "Link do álbum compartilhado",
+          "icloud_image_size": "Qualidade da imagem"
+        }
+      },
+      "synology": {
+        "title": "Synology Photos",
+        "description": "Conecte-se ao pacote Photos do seu NAS Synology. Informe o endereço do DSM na sua rede (ex.: http://192.168.1.10:5000 ou https://192.168.1.10:5001; endereços QuickConnect não são compatíveis) e uma conta. Se a conta usa autenticação de dois fatores, informe também, uma única vez, um código atual de 6 dígitos; um token de dispositivo confiável é salvo em seguida, para que as próximas atualizações não precisem de código. Escolha Pessoal para suas próprias fotos e álbuns (é aqui que também aparecem os álbuns compartilhados com você) ou Espaço compartilhado para mostrar todas as fotos da biblioteca comum, se ela estiver ativada no seu NAS. Dica: use uma conta dedicada ao Photos em vez de uma conta de administrador.",
+        "data": {
+          "synology_url": "URL do DSM",
+          "synology_username": "Nome de usuário",
+          "synology_password": "Senha",
+          "synology_space": "Biblioteca",
+          "otp_code": "Código de dois fatores (somente se ativado)"
+        }
+      },
+      "synology_select": {
+        "title": "Origem do Synology",
+        "description": "Escolha o que mostrar. Marque qualquer combinação de favoritos, álbuns, pessoas, lugares, etiquetas e temas; eles são reunidos em uma única apresentação. Deixe tudo vazio para mostrar todas as fotos deste espaço.",
+        "data": {
+          "album_name": "Nome do álbum",
+          "favorites": "Favoritos",
+          "albums": "Álbuns",
+          "people": "Pessoas",
+          "places": "Lugares",
+          "tags": "Etiquetas",
+          "subjects": "Temas",
+          "synology_image_size": "Qualidade da imagem"
+        }
+      },
+      "synology_shared": {
+        "title": "Espaço compartilhado do Synology",
+        "description": "Esta apresentação mostra todas as fotos do Espaço compartilhado; não é possível limitá-la a álbuns, pessoas ou etiquetas. Para álbuns que alguém compartilhou com você, feche esta janela e adicione a integração novamente com Pessoal.",
+        "data": {
+          "album_name": "Nome do álbum",
+          "synology_image_size": "Qualidade da imagem"
+        }
+      },
+      "ugreen": {
+        "title": "UGREEN NAS (UGOS Photos)",
+        "description": "Experimental: conecte-se ao app Photos de um NAS UGREEN (UGOS Pro). Informe o endereço do NAS com a porta (ex.: https://192.168.1.10:9443) e uma conta. Esta origem usa uma API não documentada, obtida por engenharia reversa, e pode parar de funcionar com futuras atualizações do UGOS.",
+        "data": {
+          "ugreen_url": "URL do NAS",
+          "ugreen_username": "Nome de usuário",
+          "ugreen_password": "Senha",
+          "ugreen_verify_ssl": "Verificar certificado SSL"
+        }
+      },
+      "ugreen_select": {
+        "title": "Álbum do UGREEN",
+        "description": "Escolha o álbum do UGOS Photos que será mostrado.",
+        "data": {
+          "ugreen_album_uuid": "Álbum"
+        }
+      },
+      "nextcloud": {
+        "title": "Nextcloud",
+        "description": "Escolha como se conectar: uma pasta WebDAV com login nos seus arquivos do Nextcloud ou um link público de um álbum do Nextcloud Photos.",
+        "data": {
+          "nextcloud_auth_mode": "Tipo de conexão"
+        }
+      },
+      "nextcloud_folder": {
+        "title": "Pasta do Nextcloud",
+        "description": "Conecte-se via WebDAV a uma pasta nos seus arquivos do Nextcloud. Informe o endereço do servidor (ex.: http://192.168.1.10, ou seu domínio do Nextcloud via HTTPS), seu nome de usuário e uma senha de aplicativo (crie uma em Configurações > Segurança > Dispositivos e sessões; não é a sua senha principal). Informe o caminho de uma pasta (ex.: Photos/Family) ou deixe-o vazio para usar a raiz dos seus arquivos. Ative Incluir subpastas para mostrar também as subpastas.",
+        "data": {
+          "album_name": "Nome do álbum",
+          "nextcloud_url": "URL do servidor",
+          "nextcloud_username": "Nome de usuário",
+          "nextcloud_password": "Senha de aplicativo",
+          "nextcloud_folder": "Caminho da pasta (opcional)",
+          "nextcloud_recursive": "Incluir subpastas",
+          "nextcloud_image_size": "Qualidade da imagem"
+        }
+      },
+      "ente": {
+        "title": "Álbum público do Ente Photos",
+        "description": "Cole o link de um álbum público do Ente, por exemplo {example_url}. Copie o link inteiro, incluindo a parte depois do #; ela é a chave de descriptografia, e sem ela o álbum não pode ser lido. Não é preciso ter conta do Ente nem senha. Deixe o endpoint da API vazio, a menos que você hospede o Ente por conta própria.",
+        "data": {
+          "album_name": "Nome do álbum",
+          "ente_url": "Link de compartilhamento do álbum",
+          "ente_image_size": "Qualidade da imagem",
+          "ente_api_origin": "Endpoint da API (somente hospedagem própria)"
+        }
+      },
+      "nextcloud_public": {
+        "title": "Link de álbum público do Nextcloud",
+        "description": "Cole o link público de um álbum do Nextcloud Photos (no menu Compartilhar do app Photos). Não é preciso fazer login; o próprio link dá acesso.",
+        "data": {
+          "album_name": "Nome do álbum",
+          "nextcloud_url": "Link de compartilhamento do álbum",
+          "nextcloud_image_size": "Qualidade da imagem"
+        }
+      }
+    },
+    "error": {
+      "invalid_album_url": "Isso não parece ser o link de um álbum compartilhado do Google Fotos.",
+      "invalid_path": "O caminho está vazio ou é inválido.",
+      "invalid_media_source": "Isso não parece ser o ID de uma fonte de mídia (deve começar com media-source://).",
+      "immich_cannot_connect": "Não foi possível conectar ao Immich. Verifique a URL e a chave de API.",
+      "immich_invalid_auth": "O Immich recusou a chave de API. Verifique se ela é válida e se suas permissões incluem server.about, album.read e person.read.",
+      "immich_no_content": "Nenhum álbum ou pessoa com nome foi encontrado neste servidor Immich.",
+      "immich_filter_required": "A pesquisa personalizada precisa de um filtro JSON.",
+      "immich_filter_invalid": "O filtro deve ser um objeto JSON válido. Há exemplos no README.",
+      "immich_people_required": "Escolha pelo menos uma pessoa para a origem Pessoas.",
+      "immich_albums_required": "Escolha pelo menos um álbum para a origem Álbuns.",
+      "photoprism_cannot_connect": "Não foi possível conectar ao PhotoPrism. Verifique a URL e as credenciais.",
+      "photoprism_token_required": "Informe uma senha de aplicativo ou mude para Nome de usuário + senha.",
+      "photoprism_user_required": "Informe o nome de usuário e a senha ou mude para Senha de aplicativo.",
+      "invalid_icloud_url": "Isso não parece ser o link de um álbum compartilhado do iCloud.",
+      "icloud_cannot_connect": "Não foi possível acessar esse álbum. Verifique se o link ainda está compartilhado publicamente.",
+      "synology_cannot_connect": "Não foi possível conectar ao Synology. Verifique a URL, o nome de usuário e a senha.",
+      "synology_quickconnect": "Endereços QuickConnect não são compatíveis. Informe o endereço do NAS na sua rede, por exemplo http://192.168.1.10:5000 ou https://192.168.1.10:5001.",
+      "synology_url_scheme": "Inclua http:// ou https:// no endereço, por exemplo http://192.168.1.10:5000.",
+      "synology_otp_required": "Esta conta precisa de um código de dois fatores. Informe um código atual de 6 dígitos para continuar.",
+      "synology_shared_unavailable": "Não foi possível acessar o Espaço compartilhado. Ative-o no Synology Photos e verifique se esta conta tem acesso a ele, ou escolha Pessoal.",
+      "nextcloud_cannot_connect": "Não foi possível conectar ao Nextcloud. Verifique a URL, o nome de usuário, a senha de aplicativo e o caminho da pasta.",
+      "invalid_nextcloud_url": "Isso não parece ser o link de um álbum público do Nextcloud Photos.",
+      "nextcloud_public_cannot_connect": "Não foi possível conectar a esse álbum do Nextcloud. Verifique se o link ainda é válido.",
+      "invalid_ente_url": "Isso não parece ser o link de um álbum público do Ente. Ele deve ser parecido com {example_url}, incluindo a parte depois do #.",
+      "ente_cannot_connect": "Não foi possível abrir esse álbum do Ente. O link pode ter expirado, sido revogado ou estar protegido por senha.",
+      "ugreen_cannot_connect": "Não foi possível conectar ao NAS UGREEN. Verifique a URL, o nome de usuário e a senha. Se o NAS usa um certificado autoassinado, desative Verificar certificado SSL.",
+      "ugreen_no_albums": "Nenhum álbum foi encontrado neste NAS UGREEN."
+    }
+  },
+  "options": {
+    "step": {
+      "google_metadata": {
+        "title": "Metadados e privacidade do Google Fotos",
+        "description": "As descrições das fotos, os dados da câmera e os de exposição vêm de um endpoint público não documentado do Google, sem login no Google. Os resultados ficam em cache; se faltarem metadados, a apresentação é carregada mesmo assim.\n\nO GPS das fotos originais é uma opção separada, desativada por padrão. Ela lê até 256 KB por foto. O Google só inclui o GPS nos originais compartilhados quando o compartilhamento de local está ativado no álbum; nesse caso, qualquer pessoa com o link do álbum pode ver o GPS exato. Se você mudar o compartilhamento de local do álbum, desative e ative esta opção novamente para refazer a leitura. As coordenadas ficam em cache no Home Assistant e aparecem nos atributos da câmera. Locais adicionados ou estimados pelo Google não são incluídos.\n\nA busca de nomes de lugares também é desativada por padrão. Ela depende da leitura do GPS dos originais e envia as coordenadas ao serviço público Nominatim do OpenStreetMap. Desativar o GPS dos originais oculta as coordenadas e os nomes de lugares e interrompe as duas buscas; o histórico e os backups anteriores não são apagados.",
+        "data": {
+          "google_metadata": "Obter metadados das fotos (experimental)",
+          "google_location": "Ler o GPS das fotos originais (opcional)",
+          "reverse_geocode": "Buscar nomes de lugares do GPS no OpenStreetMap (opcional)",
+          "hide_home_country": "Ocultar o país em lugares do seu país"
+        }
+      },
+      "init": {
+        "title": "Opções de local e privacidade",
+        "description": "A geocodificação reversa envia as coordenadas de GPS dos dados EXIF das suas fotos ao serviço público Nominatim do OpenStreetMap para encontrar um nome de lugar legível. As coordenadas são arredondadas para cerca de 100 m antes da busca e salvas em disco. Desative esta opção para manter as coordenadas somente no seu sistema; os atributos de latitude e longitude funcionam nos dois casos.",
+        "data": {
+          "reverse_geocode": "Buscar nomes de lugares para as coordenadas de GPS do EXIF no OpenStreetMap",
+          "hide_home_country": "Ocultar o país em lugares do seu país"
+        }
+      },
+      "immich_select": {
+        "title": "Origem do Immich",
+        "description": "Mude os álbuns, as pessoas e os favoritos mostrados nesta apresentação. Ao salvar, a apresentação é recarregada; as entidades, as configurações e as fotos ocultas são mantidas.",
+        "data": {
+          "album_name": "Nome",
+          "albums": "Álbuns",
+          "people": "Pessoas",
+          "favorites": "Incluir favoritos",
+          "immich_filter": "Filtro de pesquisa adicional (JSON, opcional)",
+          "immich_image_size": "Qualidade da imagem",
+          "immich_include_videos": "Incluir vídeos (reproduzidos pelo cartão Album Slideshow)",
+          "immich_live_photos": "Reproduzir o movimento das Live Photos (pelo cartão Album Slideshow)",
+          "reverse_geocode": "Buscar locais do GPS do EXIF no OpenStreetMap",
+          "hide_home_country": "Ocultar o país em lugares do seu país",
+          "osm_place_names": "Usar os nomes de lugares do OpenStreetMap em vez dos do Immich"
+        }
+      },
+      "connection": {
+        "title": "Conexão com o Immich",
+        "description": "A URL do Immich ou a chave de API salva não funciona mais. Atualize-as para continuar.",
+        "data": {
+          "immich_url": "URL do Immich (ex.: http://192.168.1.10:2283)",
+          "immich_api_key": "Chave de API"
+        }
+      },
+      "google_menu": {
+        "title": "Google Fotos",
+        "menu_options": {
+          "google_albums": "Álbuns compartilhados",
+          "google_metadata": "Metadados e privacidade das fotos"
+        }
+      },
+      "google_albums": {
+        "title": "Álbuns compartilhados",
+        "description": "Adicione ou remova links de álbuns compartilhados do Google Fotos. As fotos de todos os álbuns são reunidas em uma única apresentação; uma foto que está em mais de um álbum é mostrada apenas uma vez. As configurações e as fotos ocultas são mantidas quando esta lista muda.",
+        "data": {
+          "album_urls": "Link do álbum compartilhado"
+        }
+      }
+    },
+    "error": {
+      "immich_cache_clear_failed": "Não foi possível limpar o cache da origem de fotos anterior. Nenhuma configuração da origem foi alterada. Tente novamente.",
+      "immich_cannot_connect": "Não foi possível conectar ao Immich. Verifique a URL e a chave de API.",
+      "immich_invalid_auth": "O Immich recusou a chave de API. Verifique se ela é válida e se suas permissões incluem server.about, album.read e person.read.",
+      "immich_filter_invalid": "O filtro deve ser um objeto JSON válido. Há exemplos no README.",
+      "invalid_album_url": "Isso não parece ser o link de um álbum compartilhado do Google Fotos.",
+      "google_cache_clear_failed": "Não foi possível limpar as fotos salvas dos álbuns anteriores. A lista de álbuns não foi alterada. Tente novamente."
+    }
+  },
+  "selector": {
+    "provider": {
+      "options": {
+        "google_shared": "Google Fotos",
+        "local_folder": "Pasta local",
+        "immich": "Immich (API direta, todos os metadados)",
+        "photoprism": "PhotoPrism (API direta, todos os metadados)",
+        "icloud": "Álbum compartilhado do iCloud",
+        "synology": "Synology Photos (API direta, todos os metadados)",
+        "nextcloud": "Nextcloud (pasta WebDAV ou link de álbum público)",
+        "ente": "Ente Photos (link de álbum público)",
+        "ugreen": "UGREEN NAS (UGOS Photos, experimental)",
+        "media_source": "Fonte de mídia (qualquer origem, sem metadados)"
+      }
+    },
+    "albums": {
+      "options": {
+        "all_albums": "Selecionar todos os álbuns"
+      }
+    },
+    "people": {
+      "options": {
+        "all_people": "Selecionar todas as pessoas"
+      }
+    },
+    "immich_image_size": {
+      "options": {
+        "preview": "Prévia",
+        "fullsize": "Tamanho completo",
+        "original": "Original"
+      }
+    },
+    "photoprism_auth_method": {
+      "options": {
+        "app_password": "Senha de aplicativo (recomendado)",
+        "user_password": "Nome de usuário + senha"
+      }
+    },
+    "photoprism_image_size": {
+      "options": {
+        "fit_1280": "Prévia (1280px)",
+        "fit_1920": "Tamanho completo (1920px)",
+        "fit_2560": "Alto nível de detalhe (2560px)"
+      }
+    },
+    "icloud_image_size": {
+      "options": {
+        "full": "Tamanho completo (ideal para a apresentação)",
+        "preview": "Prévia (miniatura, mais rápida)"
+      }
+    },
+    "synology_space": {
+      "options": {
+        "personal": "Pessoal (suas fotos e álbuns compartilhados com você)",
+        "shared": "Espaço compartilhado (todas as fotos dele)"
+      }
+    },
+    "synology_image_size": {
+      "options": {
+        "xl": "Grande (ideal para a apresentação)",
+        "m": "Médio",
+        "sm": "Pequeno (miniatura, mais rápido)"
+      }
+    },
+    "nextcloud_auth_mode": {
+      "options": {
+        "folder": "Pasta WebDAV com login",
+        "public_link": "Link de álbum público"
+      }
+    },
+    "nextcloud_image_size": {
+      "options": {
+        "preview": "Prévia (apresentação mais fluida)",
+        "original": "Original (qualidade total, mais lento)"
+      }
+    },
+    "ente_image_size": {
+      "options": {
+        "full": "Qualidade total (arquivo original)",
+        "preview": "Prévia (mais rápida, menos nítida)"
+      }
+    }
+  }
+}

@@ -1,0 +1,362 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Diavoorstelling toevoegen",
+        "description": "Kies een bron voor de diavoorstelling.",
+        "data": {
+          "provider": "Bron"
+        }
+      },
+      "google_shared": {
+        "title": "Google Foto's",
+        "description": "Plak een link naar een gedeeld album van Google Foto's. Wil je meerdere gedeelde albums in één diavoorstelling combineren, voeg dan elke link apart toe met de knop Toevoegen.",
+        "data": {
+          "album_name": "Albumnaam",
+          "album_url": "Link naar gedeeld album"
+        }
+      },
+      "local_folder": {
+        "title": "Lokale map",
+        "description": "Kies het pad van een map in het bestandssysteem van Home Assistant. Gebruik /local/... (komt overeen met /config/www/...) of /media/local/... voor mediamappen die vanaf een NAS zijn gekoppeld. Zie de README voor details.",
+        "data": {
+          "album_name": "Albumnaam",
+          "local_path": "Pad van de map",
+          "recursive": "Inclusief submappen"
+        }
+      },
+      "media_source": {
+        "title": "Mediabron",
+        "description": "Plak de inhouds-ID van een mediabron die naar een map verwijst, bijvoorbeeld media-source://immich/SERVER_ID|people of media-source://media_source/local/Albums. Open de map in de mediabrowser van Home Assistant en kopieer de media-source://-ID. Let op: foto's uit mediabronnen hebben geen EXIF-gegevens, dus datum, GPS en beschrijving zijn niet beschikbaar.",
+        "data": {
+          "album_name": "Albumnaam",
+          "media_content_id": "ID van de mediabron (media-source://...)"
+        }
+      },
+      "immich": {
+        "title": "Immich",
+        "description": "Maak rechtstreeks verbinding met je Immich-server voor alle metadata van je foto's (datum, locatie, beschrijving). Maak in Immich een API-sleutel aan onder Accountinstellingen > API-sleutels.",
+        "data": {
+          "immich_url": "Immich-URL (bijv. http://192.168.1.10:2283)",
+          "immich_api_key": "API-sleutel"
+        }
+      },
+      "immich_select": {
+        "title": "Immich-bron",
+        "description": "Vink elke combinatie van albums, personen en favorieten aan; ze worden samengevoegd tot één diavoorstelling. In elke lijst kun je zoeken of alles selecteren. Laat alles leeg om alle foto's te tonen. Geavanceerd: voeg een Immich-zoekfilter (JSON) toe om ook die resultaten mee te nemen; voorbeelden staan in de README.",
+        "data": {
+          "album_name": "Naam",
+          "albums": "Albums",
+          "people": "Personen",
+          "favorites": "Inclusief favorieten",
+          "immich_filter": "Extra zoekfilter (JSON, optioneel)",
+          "immich_image_size": "Beeldkwaliteit",
+          "immich_include_videos": "Inclusief video's (afgespeeld door de Album Slideshow-kaart)",
+          "immich_live_photos": "Beweging van Live Photos afspelen (door de Album Slideshow-kaart)"
+        }
+      },
+      "photoprism": {
+        "title": "PhotoPrism",
+        "description": "Maak rechtstreeks verbinding met je PhotoPrism-server voor alle metadata van je foto's (datum, locatie, beschrijving). Gebruik een app-wachtwoord (Instellingen > Account > Apps en apparaten) of je gebruikersnaam en wachtwoord. Het wachtwoord blijft op de server en komt nooit in de browser terecht.",
+        "data": {
+          "photoprism_url": "PhotoPrism-URL (bijv. http://192.168.1.10:2342)",
+          "photoprism_auth_method": "Authenticatie",
+          "photoprism_token": "App-wachtwoord (bij App-wachtwoord)",
+          "photoprism_username": "Gebruikersnaam (bij Gebruikersnaam + wachtwoord)",
+          "photoprism_password": "Wachtwoord (bij Gebruikersnaam + wachtwoord)"
+        }
+      },
+      "photoprism_select": {
+        "title": "PhotoPrism-bron",
+        "description": "Vink elke combinatie van albums, personen en favorieten aan; ze worden samengevoegd tot één diavoorstelling. In elke lijst kun je zoeken of alles selecteren. Laat alles leeg om alle foto's te tonen. Geavanceerd: voeg een PhotoPrism-zoekopdracht toe om ook die resultaten mee te nemen; voorbeelden staan in de README.",
+        "data": {
+          "album_name": "Naam",
+          "albums": "Albums",
+          "people": "Personen",
+          "favorites": "Inclusief favorieten",
+          "photoprism_filter": "Extra zoekopdracht (optioneel)",
+          "photoprism_image_size": "Beeldkwaliteit"
+        }
+      },
+      "icloud": {
+        "title": "Gedeeld iCloud-album",
+        "description": "Plak de openbare link naar een gedeeld iCloud-album (open het album in Foto's, tik op het deelsymbool en kopieer de link van de openbare website). Zowel de oudere links (icloud.com/sharedalbum) als de nieuwere (photos.icloud.com/shared/album) werken. Je hebt geen Apple ID of wachtwoord nodig; de link zelf geeft toegang. De opnamedatum wordt overgenomen, maar Apple geeft geen locatie mee in gedeelde albums.",
+        "data": {
+          "album_name": "Albumnaam",
+          "icloud_url": "Link naar gedeeld album",
+          "icloud_image_size": "Beeldkwaliteit"
+        }
+      },
+      "synology": {
+        "title": "Synology Photos",
+        "description": "Maak verbinding met het Photos-pakket op je Synology-NAS. Voer het DSM-adres in je netwerk in (bijv. http://192.168.1.10:5000 of https://192.168.1.10:5001; QuickConnect-adressen worden niet ondersteund) en een account. Gebruikt het account tweestapsverificatie, voer dan ook één keer een actuele 6-cijferige code in; daarna wordt een token voor een vertrouwd apparaat bewaard, zodat latere vernieuwingen geen code nodig hebben. Kies Persoonlijk voor je eigen foto's en albums (hier staan ook albums die met jou zijn gedeeld) of Gedeelde ruimte om alle foto's in de gezamenlijke bibliotheek te tonen, als die op je NAS is ingeschakeld. Tip: gebruik een apart Photos-account in plaats van een beheerdersaccount.",
+        "data": {
+          "synology_url": "DSM-URL",
+          "synology_username": "Gebruikersnaam",
+          "synology_password": "Wachtwoord",
+          "synology_space": "Bibliotheek",
+          "otp_code": "Tweestapscode (alleen indien ingeschakeld)"
+        }
+      },
+      "synology_select": {
+        "title": "Synology-bron",
+        "description": "Kies wat je wilt tonen. Vink elke combinatie van favorieten, albums, personen, plaatsen, tags en onderwerpen aan; ze worden samengevoegd tot één diavoorstelling. Laat alles leeg om alle foto's in deze ruimte te tonen.",
+        "data": {
+          "album_name": "Albumnaam",
+          "favorites": "Favorieten",
+          "albums": "Albums",
+          "people": "Personen",
+          "places": "Plaatsen",
+          "tags": "Tags",
+          "subjects": "Onderwerpen",
+          "synology_image_size": "Beeldkwaliteit"
+        }
+      },
+      "synology_shared": {
+        "title": "Gedeelde ruimte van Synology",
+        "description": "Deze diavoorstelling toont alle foto's in de Gedeelde ruimte en kan niet worden beperkt tot albums, personen of tags. Voor albums die iemand met je heeft gedeeld, sluit je dit venster en voeg je de integratie opnieuw toe met Persoonlijk.",
+        "data": {
+          "album_name": "Albumnaam",
+          "synology_image_size": "Beeldkwaliteit"
+        }
+      },
+      "ugreen": {
+        "title": "UGREEN NAS (UGOS Photos)",
+        "description": "Experimenteel: maak verbinding met de Photos-app op een UGREEN-NAS (UGOS Pro). Voer het NAS-adres met poort in (bijv. https://192.168.1.10:9443) en een account. Deze bron gebruikt een ongedocumenteerde API die via reverse engineering is achterhaald, en kan na toekomstige UGOS-updates stoppen met werken.",
+        "data": {
+          "ugreen_url": "NAS-URL",
+          "ugreen_username": "Gebruikersnaam",
+          "ugreen_password": "Wachtwoord",
+          "ugreen_verify_ssl": "SSL-certificaat controleren"
+        }
+      },
+      "ugreen_select": {
+        "title": "UGREEN-album",
+        "description": "Kies het album in UGOS Photos dat je wilt tonen.",
+        "data": {
+          "ugreen_album_uuid": "Album"
+        }
+      },
+      "nextcloud": {
+        "title": "Nextcloud",
+        "description": "Kies hoe je verbinding maakt: een WebDAV-map met aanmelding in je Nextcloud-bestanden, of een openbare deellink van een album in Nextcloud Photos.",
+        "data": {
+          "nextcloud_auth_mode": "Type verbinding"
+        }
+      },
+      "nextcloud_folder": {
+        "title": "Nextcloud-map",
+        "description": "Maak via WebDAV verbinding met een map in je Nextcloud-bestanden. Voer het serveradres in (bijv. http://192.168.1.10, of je Nextcloud-domein via HTTPS), je gebruikersnaam en een app-wachtwoord (maak dit aan onder Instellingen > Beveiliging > Apparaten en sessies; niet je gewone wachtwoord). Geef het pad van een map op (bijv. Photos/Family) of laat het leeg om de hoofdmap van je bestanden te gebruiken. Zet Inclusief submappen aan om ook submappen te tonen.",
+        "data": {
+          "album_name": "Albumnaam",
+          "nextcloud_url": "Server-URL",
+          "nextcloud_username": "Gebruikersnaam",
+          "nextcloud_password": "App-wachtwoord",
+          "nextcloud_folder": "Pad van de map (optioneel)",
+          "nextcloud_recursive": "Inclusief submappen",
+          "nextcloud_image_size": "Beeldkwaliteit"
+        }
+      },
+      "ente": {
+        "title": "Openbaar album van Ente Photos",
+        "description": "Plak een link naar een openbaar Ente-album, bijvoorbeeld {example_url}. Kopieer de hele link, ook het deel na het #; dat is de ontsleutelcode en zonder die code kan het album niet worden gelezen. Je hebt geen Ente-account of wachtwoord nodig. Laat het API-eindpunt leeg, tenzij je Ente zelf host.",
+        "data": {
+          "album_name": "Albumnaam",
+          "ente_url": "Deellink van het album",
+          "ente_image_size": "Beeldkwaliteit",
+          "ente_api_origin": "API-eindpunt (alleen bij zelf hosten)"
+        }
+      },
+      "nextcloud_public": {
+        "title": "Openbare albumlink van Nextcloud",
+        "description": "Plak een openbare deellink van een album in Nextcloud Photos (via het menu Delen in de Photos-app). Je hoeft niet in te loggen; de link zelf geeft toegang.",
+        "data": {
+          "album_name": "Albumnaam",
+          "nextcloud_url": "Deellink van het album",
+          "nextcloud_image_size": "Beeldkwaliteit"
+        }
+      }
+    },
+    "error": {
+      "invalid_album_url": "Dit lijkt geen link naar een gedeeld album van Google Foto's te zijn.",
+      "invalid_path": "Het pad is leeg of ongeldig.",
+      "invalid_media_source": "Dit lijkt geen ID van een mediabron te zijn (deze moet beginnen met media-source://).",
+      "immich_cannot_connect": "Kan geen verbinding maken met Immich. Controleer de URL en de API-sleutel.",
+      "immich_invalid_auth": "Immich heeft de API-sleutel geweigerd. Controleer of deze geldig is en of de rechten server.about, album.read en person.read bevatten.",
+      "immich_no_content": "Er zijn geen albums of personen met een naam gevonden op deze Immich-server.",
+      "immich_filter_required": "Voor een aangepaste zoekopdracht is een JSON-filter nodig.",
+      "immich_filter_invalid": "Het filter moet een geldig JSON-object zijn. Voorbeelden staan in de README.",
+      "immich_people_required": "Kies minstens één persoon voor de bron Personen.",
+      "immich_albums_required": "Kies minstens één album voor de bron Albums.",
+      "photoprism_cannot_connect": "Kan geen verbinding maken met PhotoPrism. Controleer de URL en de inloggegevens.",
+      "photoprism_token_required": "Voer een app-wachtwoord in of schakel over naar Gebruikersnaam + wachtwoord.",
+      "photoprism_user_required": "Voer zowel een gebruikersnaam als een wachtwoord in, of schakel over naar App-wachtwoord.",
+      "invalid_icloud_url": "Dit lijkt geen link naar een gedeeld iCloud-album te zijn.",
+      "icloud_cannot_connect": "Dat album is niet bereikbaar. Controleer of de link nog openbaar wordt gedeeld.",
+      "synology_cannot_connect": "Kan geen verbinding maken met Synology. Controleer de URL, de gebruikersnaam en het wachtwoord.",
+      "synology_quickconnect": "QuickConnect-adressen worden niet ondersteund. Voer het adres van de NAS in je netwerk in, bijvoorbeeld http://192.168.1.10:5000 of https://192.168.1.10:5001.",
+      "synology_url_scheme": "Zet http:// of https:// voor het adres, bijvoorbeeld http://192.168.1.10:5000.",
+      "synology_otp_required": "Dit account heeft een tweestapscode nodig. Voer een actuele 6-cijferige code in om door te gaan.",
+      "synology_shared_unavailable": "Geen toegang tot de Gedeelde ruimte. Schakel deze in Synology Photos in en zorg dat dit account er toegang toe heeft, of kies in plaats daarvan Persoonlijk.",
+      "nextcloud_cannot_connect": "Kan geen verbinding maken met Nextcloud. Controleer de URL, de gebruikersnaam, het app-wachtwoord en het pad van de map.",
+      "invalid_nextcloud_url": "Dit lijkt geen link naar een openbaar album van Nextcloud Photos te zijn.",
+      "nextcloud_public_cannot_connect": "Kan geen verbinding maken met dat Nextcloud-album. Controleer of de link nog geldig is.",
+      "invalid_ente_url": "Dit lijkt geen link naar een openbaar Ente-album te zijn. De link hoort eruit te zien als {example_url}, inclusief het deel na het #.",
+      "ente_cannot_connect": "Dat Ente-album kan niet worden geopend. De link is mogelijk verlopen, ingetrokken of met een wachtwoord beveiligd.",
+      "ugreen_cannot_connect": "Kan geen verbinding maken met de UGREEN-NAS. Controleer de URL, de gebruikersnaam en het wachtwoord. Gebruikt de NAS een zelfondertekend certificaat, zet dan SSL-certificaat controleren uit.",
+      "ugreen_no_albums": "Er zijn geen albums gevonden op deze UGREEN-NAS."
+    }
+  },
+  "options": {
+    "step": {
+      "google_metadata": {
+        "title": "Metadata en privacy van Google Foto's",
+        "description": "Fotobeschrijvingen, cameragegevens en belichtingsgegevens komen van een ongedocumenteerd openbaar eindpunt van Google, zonder aanmelding bij Google. De resultaten worden in de cache bewaard; als metadata ontbreken, wordt de diavoorstelling gewoon geladen.\n\nGPS uit originele foto's is een aparte optie die standaard uit staat. Er wordt maximaal 256 KB per foto gelezen. Google neemt GPS alleen op in gedeelde originelen als het delen van de locatie voor het album aan staat; iedereen met de albumlink kan dan de exacte GPS-locatie zien. Wijzig je het delen van de locatie van het album, zet deze optie dan uit en weer aan om opnieuw te scannen. Coördinaten worden bewaard in Home Assistant en getoond in de attributen van de camera. Locaties die Google heeft toegevoegd of geschat, zijn niet inbegrepen.\n\nHet opzoeken van plaatsnamen staat ook standaard uit. Hiervoor moet GPS uit de originelen worden gelezen, en de coördinaten worden naar de openbare dienst Nominatim van OpenStreetMap gestuurd. Als je GPS uit originelen uitzet, worden coördinaten en plaatsnamen verborgen en stoppen beide zoekacties; eerdere geschiedenis en back-ups worden niet gewist.",
+        "data": {
+          "google_metadata": "Metadata van foto's ophalen (experimenteel)",
+          "google_location": "GPS uit originele foto's lezen (optioneel)",
+          "reverse_geocode": "Plaatsnamen bij GPS opzoeken via OpenStreetMap (optioneel)",
+          "hide_home_country": "Land verbergen bij plaatsen in je eigen land"
+        }
+      },
+      "init": {
+        "title": "Opties voor locatie en privacy",
+        "description": "Bij omgekeerde geocodering worden de GPS-coördinaten uit de EXIF-gegevens van je foto's naar de openbare dienst Nominatim van OpenStreetMap gestuurd om een leesbare plaatsnaam op te zoeken. Coördinaten worden vooraf afgerond op ongeveer 100 m en op schijf bewaard. Zet dit uit om de coördinaten volledig lokaal te houden; de attributen voor breedtegraad en lengtegraad werken in beide gevallen.",
+        "data": {
+          "reverse_geocode": "Plaatsnamen bij GPS-coördinaten uit EXIF opzoeken via OpenStreetMap",
+          "hide_home_country": "Land verbergen bij plaatsen in je eigen land"
+        }
+      },
+      "immich_select": {
+        "title": "Immich-bron",
+        "description": "Wijzig welke albums, personen en favorieten deze diavoorstelling toont. Bij het opslaan wordt de diavoorstelling opnieuw geladen; de entiteiten, instellingen en verborgen foto's blijven behouden.",
+        "data": {
+          "album_name": "Naam",
+          "albums": "Albums",
+          "people": "Personen",
+          "favorites": "Inclusief favorieten",
+          "immich_filter": "Extra zoekfilter (JSON, optioneel)",
+          "immich_image_size": "Beeldkwaliteit",
+          "immich_include_videos": "Inclusief video's (afgespeeld door de Album Slideshow-kaart)",
+          "immich_live_photos": "Beweging van Live Photos afspelen (door de Album Slideshow-kaart)",
+          "reverse_geocode": "GPS-locaties uit EXIF opzoeken via OpenStreetMap",
+          "hide_home_country": "Land verbergen bij plaatsen in je eigen land",
+          "osm_place_names": "Plaatsnamen van OpenStreetMap gebruiken in plaats van die van Immich"
+        }
+      },
+      "connection": {
+        "title": "Verbinding met Immich",
+        "description": "De opgeslagen Immich-URL of API-sleutel werkt niet meer. Werk ze bij om door te gaan.",
+        "data": {
+          "immich_url": "Immich-URL (bijv. http://192.168.1.10:2283)",
+          "immich_api_key": "API-sleutel"
+        }
+      },
+      "google_menu": {
+        "title": "Google Foto's",
+        "menu_options": {
+          "google_albums": "Gedeelde albums",
+          "google_metadata": "Metadata en privacy van foto's"
+        }
+      },
+      "google_albums": {
+        "title": "Gedeelde albums",
+        "description": "Voeg links naar gedeelde albums van Google Foto's toe of verwijder ze. Foto's uit alle albums worden samengevoegd tot één diavoorstelling; een foto die in meerdere albums zit, wordt maar één keer getoond. Instellingen en verborgen foto's blijven behouden als je deze lijst wijzigt.",
+        "data": {
+          "album_urls": "Link naar gedeeld album"
+        }
+      }
+    },
+    "error": {
+      "immich_cache_clear_failed": "De cache van de vorige fotobron kon niet worden gewist. Er zijn geen broninstellingen gewijzigd. Probeer het opnieuw.",
+      "immich_cannot_connect": "Kan geen verbinding maken met Immich. Controleer de URL en de API-sleutel.",
+      "immich_invalid_auth": "Immich heeft de API-sleutel geweigerd. Controleer of deze geldig is en of de rechten server.about, album.read en person.read bevatten.",
+      "immich_filter_invalid": "Het filter moet een geldig JSON-object zijn. Voorbeelden staan in de README.",
+      "invalid_album_url": "Dit lijkt geen link naar een gedeeld album van Google Foto's te zijn.",
+      "google_cache_clear_failed": "De bewaarde foto's van de vorige albums konden niet worden gewist. De albumlijst is niet gewijzigd. Probeer het opnieuw."
+    }
+  },
+  "selector": {
+    "provider": {
+      "options": {
+        "google_shared": "Google Foto's",
+        "local_folder": "Lokale map",
+        "immich": "Immich (rechtstreekse API, alle metadata)",
+        "photoprism": "PhotoPrism (rechtstreekse API, alle metadata)",
+        "icloud": "Gedeeld iCloud-album",
+        "synology": "Synology Photos (rechtstreekse API, alle metadata)",
+        "nextcloud": "Nextcloud (WebDAV-map of openbare albumlink)",
+        "ente": "Ente Photos (openbare albumlink)",
+        "ugreen": "UGREEN NAS (UGOS Photos, experimenteel)",
+        "media_source": "Mediabron (elke bron, geen metadata)"
+      }
+    },
+    "albums": {
+      "options": {
+        "all_albums": "Alle albums selecteren"
+      }
+    },
+    "people": {
+      "options": {
+        "all_people": "Alle personen selecteren"
+      }
+    },
+    "immich_image_size": {
+      "options": {
+        "preview": "Voorbeeld",
+        "fullsize": "Volledig formaat",
+        "original": "Origineel"
+      }
+    },
+    "photoprism_auth_method": {
+      "options": {
+        "app_password": "App-wachtwoord (aanbevolen)",
+        "user_password": "Gebruikersnaam + wachtwoord"
+      }
+    },
+    "photoprism_image_size": {
+      "options": {
+        "fit_1280": "Voorbeeld (1280px)",
+        "fit_1920": "Volledig formaat (1920px)",
+        "fit_2560": "Veel detail (2560px)"
+      }
+    },
+    "icloud_image_size": {
+      "options": {
+        "full": "Volledig formaat (het beste voor de diavoorstelling)",
+        "preview": "Voorbeeld (miniatuur, snelst)"
+      }
+    },
+    "synology_space": {
+      "options": {
+        "personal": "Persoonlijk (je eigen foto's en met jou gedeelde albums)",
+        "shared": "Gedeelde ruimte (alle foto's daarin)"
+      }
+    },
+    "synology_image_size": {
+      "options": {
+        "xl": "Groot (het beste voor de diavoorstelling)",
+        "m": "Middel",
+        "sm": "Klein (miniatuur, snelst)"
+      }
+    },
+    "nextcloud_auth_mode": {
+      "options": {
+        "folder": "WebDAV-map met aanmelding",
+        "public_link": "Openbare albumlink"
+      }
+    },
+    "nextcloud_image_size": {
+      "options": {
+        "preview": "Voorbeeld (vloeiendste diavoorstelling)",
+        "original": "Origineel (volledige kwaliteit, langzamer)"
+      }
+    },
+    "ente_image_size": {
+      "options": {
+        "full": "Volledige kwaliteit (origineel bestand)",
+        "preview": "Voorbeeld (sneller, minder scherp)"
+      }
+    }
+  }
+}

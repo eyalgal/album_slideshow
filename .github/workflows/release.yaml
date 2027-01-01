@@ -11,7 +11,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Verify manifest.json version matches the tag
         id: meta
@@ -33,7 +33,7 @@ jobs:
           ls -la "$GITHUB_WORKSPACE/album_slideshow.zip"
 
       - name: Attach asset to release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: album_slideshow.zip
           fail_on_unmatched_files: true

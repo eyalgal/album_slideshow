@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import itertools
 import logging
 import math
 import random
+import time
 from pathlib import Path
 from typing import Any
 
@@ -20,13 +21,18 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
     CAMERA_METADATA_FIELDS,
+    DATE_FILTER_OFF,
     DEFAULT_CUSTOM_LOOKBACK_DAYS,
     DEFAULT_SHUFFLE_AGE_BIAS,
     DEFAULT_MISSING_DATE_MODE,
+    DEFAULT_PAIR_PARTNER,
+    DEFAULT_BLUR_BRIGHTNESS,
+    PAIR_PARTNER_SAME_DAY,
     MAX_RESOLUTION_SHORT_EDGE,
     ORIENTATION_MISMATCH_PAIR,
     ORIENTATION_MISMATCH_AVOID,
@@ -39,6 +45,7 @@ from . import image_processing as ip
 from . import playlist
 from . import video
 from .coordinator import AlbumCoordinator, MediaItem
+from .google_scraper import sized_photo_url
 from .store import SlideshowStore
 from .viewers import async_get_tracker
 
@@ -67,6 +74,10 @@ class _ExpiredLink(Exception):
 # (no metadata available) are expensive.
 _PAIR_SEARCH_LIMIT = 12
 _SKIP_SEARCH_LIMIT = 30
+# Random order looks this far for a partner not yet shown this cycle.
+_PAIR_UNSHOWN_SCAN = 2000
+# Second photos of pairs that an ordered slideshow still has to step over.
+_PAIRED_MEMORY = 64
 
 _MAX_RENDER_ATTEMPTS = 10
 
@@ -86,12 +97,16 @@ _PAIR_GAP_FLOOR = 2
 # Recent frame IDs remembered so navigation can start from a card's displayed slide.
 _FRAME_ID_MEMORY = 64
 
+# Longest the first slide waits for Home Assistant to restore the settings.
+_SETTINGS_RESTORE_WAIT = 30.0
+
 # Store settings that change how slides look or which photos play. Changing any
 # of them discards rendered slides; other settings (interval, pause, buffer
 # size, cache size) keep the navigation history.
 _RENDER_SETTINGS = (
     "fill_mode",
     "video_fill_mode",
+    "blur_brightness",
     "portrait_mode",
     "order_mode",
     "shuffle_age_bias",
@@ -99,6 +114,7 @@ _RENDER_SETTINGS = (
     "pair_divider_px",
     "pair_divider_color",
     "pair_min_gap_percent",
+    "pair_partner",
     "max_resolution",
     "date_filter",
     "custom_lookback_days",
@@ -108,6 +124,38 @@ _RENDER_SETTINGS = (
 )
 
 _next_frame_serial = itertools.count(1).__next__
+
+# Same day, other years pairing looks this many days either side of the
+# photo's calendar day before falling back to the default search.
+_SAME_DAY_MAX_DAYS = 7
+_DAYS_IN_RING = 365
+
+
+def _local_day(captured_at: int | None, tz) -> tuple[int, int] | None:
+    """Local date (as an ordinal) and day of a 365-day year for a capture time.
+
+    ``captured_at`` is epoch milliseconds. February 29 counts as February 28
+    of the ring, so leap-day photos pair with the 28th of other years.
+    ``None`` when there is no usable date.
+    """
+    if captured_at is None:
+        return None
+    try:
+        local = datetime.fromtimestamp(captured_at / 1000, tz).date()
+    except (OverflowError, OSError, ValueError):
+        return None
+    day = 28 if (local.month, local.day) == (2, 29) else local.day
+    return local.toordinal(), date(2001, local.month, day).timetuple().tm_yday
+
+
+def _ring_days(day: int, distance: int) -> tuple[int, ...]:
+    """Days exactly ``distance`` away from ``day``, wrapping across the new year."""
+    if distance == 0:
+        return (day,)
+    return tuple(sorted({
+        (day - 1 - distance) % _DAYS_IN_RING + 1,
+        (day - 1 + distance) % _DAYS_IN_RING + 1,
+    }))
 
 
 def _pair_exclusion_radius(n: int, min_gap_percent: float) -> int:
@@ -136,6 +184,9 @@ class _NavigationCursor:
     random_pos: int
     recent_urls: tuple[str, ...]
     rng_state: Any
+    paired_urls: tuple[str, ...] = ()
+    cycle_ids: tuple[str, ...] = ()
+    cycle_held: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,6 +259,11 @@ def _has_motion(item: Any) -> bool:
     return bool(getattr(item, "video_url", None))
 
 
+def _photo_key(item: Any) -> str:
+    """A photo's identity for the shuffle; some providers renew links on refresh."""
+    return getattr(item, "photo_id", None) or item.url
+
+
 def _item_faces(item: MediaItem | None) -> tuple[ip.FaceBox, ...] | None:
     """Return the validated face boxes stored on a media item.
 
@@ -242,15 +298,22 @@ class _DownloadCache:
         self._cache: "OrderedDict[str, bytes]" = OrderedDict()
         self._total_bytes: int = 0
         self._max_bytes: int = max(max_bytes, 1)
+        self.hits = 0
+        self.misses = 0
 
     @property
     def total_bytes(self) -> int:
         return self._total_bytes
 
+    def __len__(self) -> int:
+        return len(self._cache)
+
     def get(self, url: str) -> bytes | None:
         data = self._cache.get(url)
         if data is None:
+            self.misses += 1
             return None
+        self.hits += 1
         self._cache.move_to_end(url)
         return data
 
@@ -308,6 +371,24 @@ class AlbumSlideshowCamera(Camera):
     _attr_should_poll = False
     # The signed stream URL and the server's file paths stay out of history.
     _unrecorded_attributes = frozenset({"video_url", "current_path"})
+    _paired_urls: tuple[str, ...] = ()
+    # Photo identities the random cycle's indices point at.
+    _cycle_ids: tuple[str, ...] = ()
+    # How many photos at the end of the cycle were held back from the last one.
+    _cycle_held: int = 0
+    # Wall-clock time the current slide went up.
+    _shown_at: float = 0.0
+    # When the slide resumed after a restart went up, so it keeps the time it had left.
+    _resume_anchor: float | None = None
+    # Partner index tried first when resuming a paired slide.
+    _preferred_partner: int | None = None
+    # (playlist, time zone, day -> [(index, date ordinal)]) for Same day, other years.
+    _day_index: tuple[list, Any, dict[int, list[tuple[int, int]]]] | None = None
+    # The first slide after setup resumes the saved one.
+    _starting: bool = False
+    # An album update waiting for the current slide change to finish.
+    _update_task: asyncio.Task | None = None
+    _update_previous_items: list[MediaItem] | None = None
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, coordinator: AlbumCoordinator, store: SlideshowStore) -> None:
         super().__init__()
@@ -323,6 +404,7 @@ class AlbumSlideshowCamera(Camera):
         self._index = 0
         self._random_order: list[int] = []
         self._random_pos = 0
+        self._starting = True
 
         self._download_cache = _DownloadCache(
             max_bytes=store.image_cache_mb * 1024 * 1024
@@ -390,10 +472,14 @@ class AlbumSlideshowCamera(Camera):
         def _on_coordinator_update() -> None:
             previous_items = self._effective_cache[1] if self._effective_cache else None
             self._effective_cache = None
-            if self._keep_timeline(previous_items):
-                self.async_write_ha_state()
-            else:
-                self._invalidate_timeline()
+            if not self._navigation_lock.locked():
+                self._apply_coordinator_update(previous_items)
+            elif self._update_task is None or self._update_task.done():
+                # Rebuilding the slide being changed would show its photo again.
+                self._update_previous_items = previous_items
+                self._update_task = self.hass.async_create_background_task(
+                    self._async_apply_pending_update(), name="album_slideshow_album_update",
+                )
 
         coordinator.async_add_listener(_on_coordinator_update)
 
@@ -445,6 +531,8 @@ class AlbumSlideshowCamera(Camera):
         if self._unsub_viewers is not None:
             self._unsub_viewers()
             self._unsub_viewers = None
+        if self._update_task is not None:
+            self._update_task.cancel()
         preload_task = self._preload_task
         self._cancel_preload()
         if self._render_task is not None:
@@ -458,6 +546,13 @@ class AlbumSlideshowCamera(Camera):
                 await preload_task
             except asyncio.CancelledError:
                 pass
+        # A reload reads the position back right away, so don't leave it pending.
+        flush = getattr(self.store, "async_flush_position", None)
+        if flush is not None:
+            try:
+                await flush()
+            except Exception as err:  # noqa: BLE001 - never block unloading
+                _LOGGER.debug("Album Slideshow: could not save the current slide: %s", err)
 
     @property
     def device_info(self):
@@ -553,6 +648,7 @@ class AlbumSlideshowCamera(Camera):
             # The fill mode video slides are drawn with, so the card can fit
             # the playing clip exactly over its poster.
             "video_fill_mode": self._video_fill_mode(),
+            "blur_brightness": int(self.store.blur_brightness),
             "portrait_mode": self.store.portrait_mode,
             "order_mode": self.store.order_mode,
             "date_filter": self.store.date_filter,
@@ -567,6 +663,7 @@ class AlbumSlideshowCamera(Camera):
             "pair_divider_px": int(self.store.pair_divider_px),
             "pair_divider_color": self.store.pair_divider_color,
             "pair_min_gap_percent": int(self.store.pair_min_gap_percent),
+            "pair_partner": self.store.pair_partner,
             "frame_id": self._frame_id,
             "navigation_buffer_size": self._buffer_depth,
             "previous_frames_cached": len(self._previous_frames),
@@ -631,6 +728,22 @@ class AlbumSlideshowCamera(Camera):
     def cache_usage_mb(self) -> float:
         return round(self._download_cache.total_bytes / (1024 * 1024), 1)
 
+    @property
+    def cache_stats(self) -> dict[str, int | None]:
+        """How well the image cache fits the photos being shown."""
+        cache = self._download_cache
+        cached = len(cache)
+        photos = len(self._effective_items())
+        lookups = cache.hits + cache.misses
+        return {
+            "cached_photos": cached,
+            "total_photos": photos,
+            "estimated_full_size_mb": (
+                math.ceil(cache.total_bytes / cached * photos / _MB) if cached else None
+            ),
+            "hit_rate_percent": round(100 * cache.hits / lookups) if lookups else None,
+        }
+
     def _effective_items(self) -> list[MediaItem]:
         """Return the playlist after applying the date filter and order mode.
 
@@ -639,6 +752,7 @@ class AlbumSlideshowCamera(Camera):
         """
         data = self.coordinator.data or {}
         raw: list[MediaItem] = data.get("items", []) or []
+        tz = dt_util.DEFAULT_TIME_ZONE
         cache_key = (
             id(raw),
             self.store.date_filter,
@@ -646,6 +760,10 @@ class AlbumSlideshowCamera(Camera):
             self.store.missing_date_mode,
             self.store.order_mode,
             self.store.hidden_revision,
+            # Date filters move to the next day at local midnight.
+            datetime.now(tz).toordinal()
+            if self.store.date_filter not in (None, "", DATE_FILTER_OFF)
+            else None,
         )
         if self._effective_cache is not None and self._effective_cache[0] == hash(cache_key):
             return self._effective_cache[1]
@@ -656,8 +774,17 @@ class AlbumSlideshowCamera(Camera):
             mode=self.store.date_filter,
             lookback_days=getattr(self.store, "custom_lookback_days", DEFAULT_CUSTOM_LOOKBACK_DAYS),
             missing_date=self.store.missing_date_mode,
+            tz=tz,
         )
-        ordered = playlist.order_items(filtered, self.store.order_mode)
+        # A photo listed twice would keep coming back as a pair partner.
+        seen: set[str] = set()
+        unique: list[MediaItem] = []
+        for item in filtered:
+            key = _photo_key(item)
+            if key not in seen:
+                seen.add(key)
+                unique.append(item)
+        ordered = playlist.order_items(unique, self.store.order_mode)
         self._effective_cache = (hash(cache_key), ordered)
         return ordered
 
@@ -793,6 +920,9 @@ class AlbumSlideshowCamera(Camera):
         self._random_order = []
         self._random_pos = 0
         self._recent_urls = []
+        self._paired_urls = ()
+        self._cycle_ids = ()
+        self._cycle_held = 0
         items = self._effective_items()
         positions = {item.photo_id: index for index, item in enumerate(items) if item.photo_id}
         reusable = []
@@ -806,6 +936,8 @@ class AlbumSlideshowCamera(Camera):
                 random_order=(),
                 random_pos=0,
                 recent_urls=(),
+                cycle_ids=(),
+                cycle_held=0,
             )
             reusable.append(replace(frame, cursor=cursor))
         if reusable:
@@ -835,6 +967,7 @@ class AlbumSlideshowCamera(Camera):
                 encoded = await self._async_image_job(
                     ip.render_pair_photo, frame.data, half, orientation == "vertical",
                     max(0, int(self.store.pair_divider_px)), self.store.fill_mode,
+                    self._blur_brightness,
                 )
             except Exception as err:
                 _LOGGER.debug("Album Slideshow: could not reuse paired photo: %s", err)
@@ -934,6 +1067,9 @@ class AlbumSlideshowCamera(Camera):
             random_pos=int(source._random_pos),
             recent_urls=tuple(source._recent_urls),
             rng_state=source._rng.getstate(),
+            paired_urls=source._paired_urls,
+            cycle_ids=source._cycle_ids,
+            cycle_held=source._cycle_held,
         )
 
     def _make_renderer(self, cursor: _NavigationCursor):
@@ -954,6 +1090,9 @@ class AlbumSlideshowCamera(Camera):
         renderer._random_order = list(cursor.random_order)
         renderer._random_pos = cursor.random_pos
         renderer._recent_urls = list(cursor.recent_urls)
+        renderer._paired_urls = cursor.paired_urls
+        renderer._cycle_ids = cursor.cycle_ids
+        renderer._cycle_held = cursor.cycle_held
         renderer._rng = random.Random()
         renderer._rng.setstate(cursor.rng_state)
         return renderer
@@ -964,6 +1103,7 @@ class AlbumSlideshowCamera(Camera):
         items: list[MediaItem],
         *,
         advance: bool,
+        partner: int | None = None,
     ) -> _RenderedFrame:
         """Render the current or next usable slide from ``cursor``.
 
@@ -983,6 +1123,8 @@ class AlbumSlideshowCamera(Camera):
             renderer._index %= len(items)
             if should_advance:
                 renderer._do_advance(len(items), items)
+            else:
+                renderer._preferred_partner = partner
 
             composed: Image.Image | None = None
             try:
@@ -1035,6 +1177,9 @@ class AlbumSlideshowCamera(Camera):
         self._random_order = list(frame.cursor.random_order)
         self._random_pos = frame.cursor.random_pos
         self._recent_urls = list(frame.cursor.recent_urls)
+        self._paired_urls = frame.cursor.paired_urls
+        self._cycle_ids = frame.cursor.cycle_ids
+        self._cycle_held = frame.cursor.cycle_held
         self._rng.setstate(frame.cursor.rng_state)
 
         meta = frame.meta
@@ -1066,6 +1211,9 @@ class AlbumSlideshowCamera(Camera):
             # timer; a re-render of the same slide keeps the running clock.
             self._slide_deadline = None
             self._interrupt_event.set()
+            self._resume_anchor = None
+            self._shown_at = time.time()
+            self._save_position()
 
         _LOGGER.debug(
             "Album Slideshow %s: displayed buffered frame_id=%d index=%d "
@@ -1107,6 +1255,18 @@ class AlbumSlideshowCamera(Camera):
     def _current_render_settings(self) -> tuple:
         return tuple(getattr(self.store, name) for name in _RENDER_SETTINGS)
 
+    def _apply_coordinator_update(self, previous_items: list[MediaItem] | None) -> None:
+        if self._keep_timeline(previous_items):
+            self.async_write_ha_state()
+        else:
+            self._invalidate_timeline()
+
+    async def _async_apply_pending_update(self) -> None:
+        """Apply an album update that arrived while a slide was changing."""
+        async with self._navigation_lock:
+            previous_items, self._update_previous_items = self._update_previous_items, None
+            self._apply_coordinator_update(previous_items)
+
     def _keep_timeline(self, previous_items: list[MediaItem] | None) -> bool:
         """Keep rendered slides that are still valid after a coordinator update.
 
@@ -1116,7 +1276,7 @@ class AlbumSlideshowCamera(Camera):
         False when the timeline has to be rebuilt instead.
         """
         current = self._current_frame
-        if current is None or self._timeline_dirty or self._navigation_lock.locked():
+        if current is None or self._timeline_dirty:
             return False
         items = self._effective_items()
         found = {item.photo_id: (index, item) for index, item in enumerate(items) if item.photo_id}
@@ -1327,19 +1487,45 @@ class AlbumSlideshowCamera(Camera):
             await self._clear_current_frame()
             return False
 
-        cursor = (
-            self._current_frame.cursor
-            if self._current_frame is not None
-            else self._capture_cursor()
+        resume = None
+        advance = False
+        if self._current_frame is not None:
+            cursor = self._current_frame.cursor
+        else:
+            cursor = self._capture_cursor()
+            if self._starting:
+                cursor, advance, resume = self._starting_position(cursor, items)
+        frame = await self._render_available_frame(
+            cursor, items, advance=advance, partner=resume["partner"] if resume else None
         )
-        frame = await self._render_available_frame(cursor, items, advance=False)
         if generation != self._timeline_generation:
             return False
         self._previous_frames.clear()
         self._next_frames.clear()
+        self._starting = False
         self._apply_frame(frame)
+        if resume and (frame.meta.get("photo_ids") or [None])[0] == resume["photo_id"]:
+            self._resume_anchor = self._shown_at = resume["shown_at"]
+            self._save_position()
         self._schedule_preload()
         return True
+
+    def _starting_position(
+        self, cursor: _NavigationCursor, items: list[MediaItem]
+    ) -> tuple[_NavigationCursor, bool, dict | None]:
+        """Start on the slide saved before a restart, else a random photo in random order."""
+        saved = getattr(self.store, "resume_point", None)
+        if saved:
+            positions = {item.photo_id: index for index, item in enumerate(items) if item.photo_id}
+            first, *rest = saved["photo_ids"]
+            if first in positions:
+                resume = {
+                    "photo_id": first,
+                    "partner": positions.get(rest[0]) if rest else None,
+                    "shown_at": saved["shown_at"],
+                }
+                return replace(cursor, index=positions[first]), False, resume
+        return cursor, self.store.order_mode == ORDER_RANDOM, None
 
     async def _wait_or_interrupt(self, timeout: float) -> bool:
         """Wait for configuration/navigation or for the slide timer to expire."""
@@ -1352,6 +1538,8 @@ class AlbumSlideshowCamera(Camera):
             return True
         try:
             if self._held:
+                # Once it plays again, a held slide gets a full interval.
+                self._resume_anchor = None
                 await self._interrupt_event.wait()
             else:
                 await asyncio.wait_for(
@@ -1386,12 +1574,20 @@ class AlbumSlideshowCamera(Camera):
         # Wake the render loop; a returning viewer gets a full interval on
         # the slide they find.
         self._slide_deadline = None
+        self._resume_anchor = None
         self._interrupt_event.set()
         self.async_write_ha_state()
 
     async def _render_loop(self, initial_delay: float = 0.0) -> None:
         """Display buffered frames on command/timer and refill them in the background."""
         loop = asyncio.get_running_loop()
+        restored = getattr(self.store, "settings_restored", None)
+        if restored is not None:
+            # Restored settings decide which slide comes first.
+            try:
+                await asyncio.wait_for(restored.wait(), _SETTINGS_RESTORE_WAIT)
+            except TimeoutError:
+                pass
         if initial_delay > 0:
             await asyncio.sleep(initial_delay)
 
@@ -1423,7 +1619,7 @@ class AlbumSlideshowCamera(Camera):
         while True:
             try:
                 if self._slide_deadline is None:
-                    self._slide_deadline = loop.time() + self._slide_hold_seconds()
+                    self._slide_deadline = loop.time() + self._remaining_hold()
                 if self._timeline_dirty:
                     async with self._navigation_lock:
                         if self._timeline_dirty:
@@ -1516,6 +1712,18 @@ class AlbumSlideshowCamera(Camera):
             interval,
         )
 
+    def _remaining_hold(self) -> float:
+        """Seconds left on the current slide; a resumed one keeps the time it had left."""
+        hold = self._slide_hold_seconds()
+        if self._resume_anchor is None:
+            return hold
+        return min(hold, max(0.0, hold - (time.time() - self._resume_anchor)))
+
+    def _save_position(self) -> None:
+        save = getattr(self.store, "save_position", None)
+        if save is not None and self._current_frame is not None:
+            save(self._current_frame.meta.get("photo_ids") or [], self._shown_at)
+
     @property
     def _compose_semaphore(self) -> asyncio.Semaphore:
         """Return the domain-wide compose semaphore, creating it on demand.
@@ -1546,27 +1754,89 @@ class AlbumSlideshowCamera(Camera):
 
         # Sequential modes (album order + sorted-by-time orderings) walk in
         # order. The list is already pre-sorted by ``order_items``, so we
-        # only need to step forward.
+        # only need to step forward, past photos a pair already showed.
         if order_mode != ORDER_RANDOM:
             self._index = (self._index + 1) % count
+            for _ in range(count - 1):
+                url = items[self._index].url
+                if url not in self._paired_urls:
+                    break
+                self._paired_urls = tuple(u for u in self._paired_urls if u != url)
+                self._index = (self._index + 1) % count
             return
 
+        self._index = self._draw_random_index(count, items)
+        self._remember_recent(items[self._index].url, count)
+
+    def _draw_random_index(self, count: int, items: list) -> int:
         bias = getattr(self.store, "shuffle_age_bias", DEFAULT_SHUFFLE_AGE_BIAS)
-        self._index = self._next_age_weighted_index(items, bias) if bias else self._next_random_index(count)
-        cur_url = items[self._index].url
-        self._recent_urls.append(cur_url)
+        return self._next_age_weighted_index(items, bias) if bias else self._next_random_index(count, items)
+
+    def _remember_recent(self, url: str, count: int) -> None:
+        self._recent_urls.append(url)
         keep = min(20, max(1, count - 1))
         if len(self._recent_urls) > keep:
             self._recent_urls = self._recent_urls[-keep:]
 
-    def _peek_advance(self, count: int, items: list) -> None:
-        """Advance _index without committing to random-order bookkeeping.
+    def _random_cycle_active(self) -> bool:
+        """Whether plain random order is walking a shuffle cycle."""
+        return (
+            self.store.order_mode == ORDER_RANDOM
+            and not getattr(self.store, "shuffle_age_bias", DEFAULT_SHUFFLE_AGE_BIAS)
+            and bool(self._cycle_ids)
+            and len(self._random_order) == len(self._cycle_ids)
+        )
 
-        Used by the orientation-avoid search so that rejected candidates
-        don't burn through the random cycle and cause premature repeats.
+    def _shown_this_cycle(self, items: list[MediaItem]):
+        """Return a check for photos already shown this cycle, if one applies.
+
+        In random order, photos held back to the end of the cycle count as
+        shown until the cycle reaches them.
+        """
+        if self._random_cycle_active():
+            ids, order, pos = self._cycle_ids, self._random_order, self._random_pos
+            end = len(order) - self._cycle_held
+            remaining = {ids[index] for index in order[pos:end if pos < end else None]}
+            return lambda index: _photo_key(items[index]) not in remaining
+        if self._paired_urls:
+            paired = set(self._paired_urls)
+            return lambda index: items[index].url in paired
+        return None
+
+    def _mark_partner_shown(self, index: int, items: list[MediaItem]) -> None:
+        """Count a pair's second photo as shown, so it isn't repeated soon."""
+        count = len(items)
+        url = items[index].url
+        if self.store.order_mode != ORDER_RANDOM:
+            if url not in self._paired_urls:
+                self._paired_urls = (*self._paired_urls, url)[-_PAIRED_MEMORY:]
+            return
+        if self._random_cycle_active():
+            key = _photo_key(items[index])
+            order, ids, pos = self._random_order, self._cycle_ids, self._random_pos
+            position = next((p for p in range(len(order)) if ids[order[p]] == key), None)
+            if position is not None and position >= pos:
+                if position >= len(order) - self._cycle_held:
+                    self._cycle_held -= 1
+                order.insert(pos, order.pop(position))
+                self._random_pos += 1
+            elif position is not None:
+                # Shown again this cycle, so it now counts as shown most recently.
+                order.insert(pos - 1, order.pop(position))
+        self._remember_recent(url, count)
+
+    def _peek_advance(self, count: int, items: list) -> None:
+        """Move the orientation-avoid search to its next candidate.
+
+        Random order draws the next photo of the shuffle, so each photo still
+        comes up once per cycle. A candidate is only remembered as recently
+        shown once it is used.
         """
         if count <= 0:
             self._index = 0
+            return
+        if self.store.order_mode == ORDER_RANDOM:
+            self._index = self._draw_random_index(count, items)
             return
         self._index = (self._index + 1) % count
 
@@ -1584,6 +1854,11 @@ class AlbumSlideshowCamera(Camera):
             debug=bool(getattr(getattr(self, "store", None), "face_debug", False)),
             name=getattr(item, "filename", None),
         )
+
+    @property
+    def _blur_brightness(self) -> float:
+        store = getattr(self, "store", None)
+        return getattr(store, "blur_brightness", DEFAULT_BLUR_BRIGHTNESS) / 100
 
     async def _compose_for_index(
         self, items: list[MediaItem]
@@ -1618,7 +1893,7 @@ class AlbumSlideshowCamera(Camera):
             return await self._compose_skip_mismatch(items, width, height, fill_mode, is_portrait_canvas)
 
         await self._ensure_enriched(cur)
-        cur_bytes = await self._fetch_bytes(cur.url)
+        cur_bytes = await self._fetch_bytes(sized_photo_url(cur.url, cur.width, cur.height, (width, height)))
         if not cur_bytes:
             raise RuntimeError(f"Failed to fetch image: {cur.url}")
 
@@ -1653,12 +1928,14 @@ class AlbumSlideshowCamera(Camera):
                             ip.pair_images, img, other_img, width, height, fill_mode,
                             is_portrait_canvas, divider, divider_fill, transparent_divider,
                             self._crop_hints(cur), self._crop_hints(other_item),
+                            self._blur_brightness,
                         )
                         pair_frames = [_caption_frame(cur), _caption_frame(other_item)]
                         pair_meta = [f["captured_at"] for f in pair_frames]
                     else:
                         composed = await self._async_image_job(
                             ip.render_image, img, fill_mode, width, height, self._crop_hints(cur),
+                            self._blur_brightness,
                         )
                 finally:
                     ip.safe_close(other_img)
@@ -1685,8 +1962,9 @@ class AlbumSlideshowCamera(Camera):
                 return composed, meta
 
             composed = await self._async_image_job(
-                ip.render_image, img, self._slide_fill_mode(cur, fill_mode), width, height,
-                self._crop_hints(cur),
+                ip.render_image, img, self._slide_fill_mode(cur, fill_mode),
+                width, height, self._crop_hints(cur),
+                self._blur_brightness,
             )
             return composed, {
                 "is_portrait": cur_is_portrait,
@@ -1705,14 +1983,16 @@ class AlbumSlideshowCamera(Camera):
     ) -> tuple[Image.Image | None, dict | None]:
         """Skip-mismatch variant of ``_compose_for_index``.
 
-        Walks forward (peek-advancing for non-matches) until it finds an
-        image whose orientation matches the canvas, then composes it.
+        Moves to the next candidate (see ``_peek_advance``) until it finds an
+        image whose orientation matches the canvas, then composes it. The
+        index stays on that photo, so the slide's details describe it.
         """
         count = len(items)
         if count <= 0:
             return None, None
 
         start = self._index
+        remember = self.store.order_mode == ORDER_RANDOM
 
         for _ in range(min(count, _SKIP_SEARCH_LIMIT)):
             cur = items[self._index]
@@ -1722,11 +2002,11 @@ class AlbumSlideshowCamera(Camera):
                 if meta_portrait != is_portrait_canvas:
                     self._peek_advance(count, items)
                     continue
-                if self._index != start:
-                    self._do_advance(count, items)
+                if remember and self._index != start:
+                    self._remember_recent(cur.url, count)
                 return await self._compose_single(cur, width, height, fill_mode)
 
-            b = await self._fetch_bytes(cur.url)
+            b = await self._fetch_bytes(sized_photo_url(cur.url, cur.width, cur.height, (width, height)))
             if not b:
                 self._peek_advance(count, items)
                 continue
@@ -1735,12 +2015,13 @@ class AlbumSlideshowCamera(Camera):
                 if ip.is_portrait_item(cur, img) != is_portrait_canvas:
                     self._peek_advance(count, items)
                     continue
-                if self._index != start:
-                    self._do_advance(count, items)
+                if remember and self._index != start:
+                    self._remember_recent(cur.url, count)
                 await self._ensure_enriched(cur)
                 composed = await self._async_image_job(
-                    ip.render_image, img, self._slide_fill_mode(cur, fill_mode), width, height,
-                    self._crop_hints(cur),
+                    ip.render_image, img, self._slide_fill_mode(cur, fill_mode),
+                    width, height, self._crop_hints(cur),
+                    self._blur_brightness,
                 )
                 return composed, {
                     "is_portrait": is_portrait_canvas,
@@ -1760,15 +2041,16 @@ class AlbumSlideshowCamera(Camera):
         fill_mode: str,
     ) -> tuple[Image.Image | None, dict | None]:
         await self._ensure_enriched(item)
-        b = await self._fetch_bytes(item.url)
+        b = await self._fetch_bytes(sized_photo_url(item.url, item.width, item.height, (width, height)))
         if not b:
             return None, None
         img = await self._async_image_job(ip.open_image, b, (width, height))
         try:
             cur_is_portrait = ip.is_portrait_item(item, img)
             composed = await self._async_image_job(
-                ip.render_image, img, self._slide_fill_mode(item, fill_mode), width, height,
-                self._crop_hints(item),
+                ip.render_image, img, self._slide_fill_mode(item, fill_mode),
+                width, height, self._crop_hints(item),
+                self._blur_brightness,
             )
             return composed, {
                 "is_portrait": cur_is_portrait,
@@ -1816,11 +2098,24 @@ class AlbumSlideshowCamera(Camera):
         outcome and simply returns ``None``, which the caller renders as a
         single unpaired image.
 
-        This is a pure function of ``self._index``, ``self._recent_urls``
-        and ``self._rng``'s state, which is exactly what the navigation
-        buffer's cursor snapshots capture - so replaying a cached cursor
-        (Previous/Next) always reproduces the same paired frame; only
-        rendering a slide for the first time consumes new randomness.
+        A partner that was already shown this cycle (random order) or
+        already used as a partner (ordered modes) is only picked when no
+        unshown one qualifies; in random order it is then the one shown
+        longest ago. The random-order search for an unshown partner reaches
+        past ``limit`` positions; only downloads count toward ``limit``
+        there. The chosen partner is then counted as shown (see
+        ``_mark_partner_shown``).
+
+        With Pair partner set to Same day, other years, a photo taken on
+        the same calendar day in another year is tried first, widening up to
+        ``_SAME_DAY_MAX_DAYS`` either side (see ``_same_day_candidates``);
+        when none qualifies the search above runs unchanged.
+
+        The result depends only on the ordering state that the navigation
+        buffer's cursor snapshots capture, and the cursor is captured after
+        this runs - so replaying a cached cursor (Previous/Next) always
+        reproduces the same paired frame; only rendering a slide for the
+        first time consumes new randomness.
 
         Uses metadata wherever possible - only candidates without width/height
         metadata are downloaded and decoded for their orientation. The returned
@@ -1831,23 +2126,177 @@ class AlbumSlideshowCamera(Camera):
             return None
         n = len(items)
         radius = _pair_exclusion_radius(n, self.store.pair_min_gap_percent)
+        shuffled: list[int] | None = None
+        excluded: set[int] = set()
         if radius > 0:
             excluded = {(self._index + d) % n for d in range(-radius, radius + 1)}
-            candidates = [idx for idx in range(n) if idx not in excluded]
-            self._rng.shuffle(candidates)
-        else:
-            candidates = (
-                (self._index + offset) % n
-                for offset in range(1, min(n, limit + 1))
-            )
+            shuffled = [idx for idx in range(n) if idx not in excluded]
+            self._rng.shuffle(shuffled)
 
+        def candidates(span: int):
+            if shuffled is not None:
+                return shuffled[:span]
+            return ((self._index + offset) % n for offset in range(1, min(n, span + 1)))
+
+        tried: set[int] = set()
+        found = None
+        if self._preferred_partner is not None:
+            found = await self._scan_for_partner(
+                items, (self._preferred_partner,), is_portrait_canvas, width, height, 1, tried=tried,
+            )
+        if found is None and getattr(self.store, "pair_partner", DEFAULT_PAIR_PARTNER) == PAIR_PARTNER_SAME_DAY:
+            found = await self._scan_for_partner(
+                items,
+                self._same_day_candidates(items),
+                is_portrait_canvas,
+                width,
+                height,
+                limit,
+                tried=tried,
+                downloads_only=True,
+            )
+        whole_cycle = False
+        shown = self._shown_this_cycle(items)
+        if found is None and shown is not None:
+            whole_cycle = self._random_cycle_active()
+            found = await self._scan_for_partner(
+                items,
+                candidates(_PAIR_UNSHOWN_SCAN if whole_cycle else limit),
+                is_portrait_canvas,
+                width,
+                height,
+                limit,
+                tried=tried,
+                skip=shown,
+                downloads_only=whole_cycle,
+            )
+        if found is None and whole_cycle:
+            found = await self._scan_for_partner(
+                items,
+                self._shown_oldest_first(items),
+                is_portrait_canvas,
+                width,
+                height,
+                limit,
+                tried=tried,
+                skip=excluded.__contains__ if excluded else None,
+                downloads_only=True,
+            )
+        if found is None:
+            found = await self._scan_for_partner(
+                items, candidates(limit), is_portrait_canvas, width, height, limit, tried=tried,
+            )
+        if found is None:
+            return None
+        img, index = found
+        self._mark_partner_shown(index, items)
+        return img, items[index]
+
+    def _same_day_candidates(self, items: list[MediaItem]) -> list[int]:
+        """Partner indices for Same day, other years, nearest day first.
+
+        Each day's distance lists the photos not yet shown, shuffled, before
+        the ones already shown, shown longest ago first. A photo counts only
+        when it was taken about a year or more apart, so the days around the
+        current photo never count, even across New Year. Empty when the
+        current photo has no date.
+        """
+        here = _local_day(
+            getattr(items[self._index], "captured_at", None), dt_util.DEFAULT_TIME_ZONE,
+        )
+        if here is None:
+            return []
+        today, day = here
+        index = self._same_day_index(items)
+        shown = self._shown_this_cycle(items)
+        age: dict[int, int] | None = None
+        candidates: list[int] = []
+        for distance in range(_SAME_DAY_MAX_DAYS + 1):
+            tier = [
+                position
+                for ring_day in _ring_days(day, distance)
+                for position, taken in index.get(ring_day, ())
+                if abs(taken - today) > _SAME_DAY_MAX_DAYS and position != self._index
+            ]
+            fresh = [position for position in tier if shown is None or not shown(position)]
+            seen = [position for position in tier if shown is not None and shown(position)]
+            if seen:
+                if age is None:
+                    age = self._shown_age(items)
+                seen.sort(key=lambda position: age.get(position, len(items)))
+            self._rng.shuffle(fresh)
+            candidates.extend(fresh)
+            candidates.extend(seen)
+        return candidates
+
+    def _shown_age(self, items: list[MediaItem]) -> dict[int, int]:
+        """Rank of each shown photo by when it was shown, longest ago = 0."""
+        if self._random_cycle_active():
+            ranks: dict[int, int] = {}
+            for rank, index in enumerate(self._shown_oldest_first(items)):
+                ranks.setdefault(index, rank)
+            return ranks
+        where: dict[str, int] = {}
+        for index, item in enumerate(items):
+            where.setdefault(item.url, index)
+        return {where[url]: rank for rank, url in enumerate(self._paired_urls) if url in where}
+
+    def _same_day_index(self, items: list[MediaItem]) -> dict[int, list[tuple[int, int]]]:
+        """Photos of the playlist by local calendar day, for Same day, other years.
+
+        ``items`` is the filtered playlist from ``_effective_items``, which
+        hands out the same list until the album, filters, hidden photos or
+        order change; the index is rebuilt whenever that list is replaced or
+        Home Assistant's time zone changes. Undated photos are left out.
+        """
+        tz = dt_util.DEFAULT_TIME_ZONE
+        cached = self._day_index
+        if cached is not None and cached[0] is items and cached[1] == tz:
+            return cached[2]
+        index: dict[int, list[tuple[int, int]]] = {}
+        for position, item in enumerate(items):
+            found = _local_day(getattr(item, "captured_at", None), tz)
+            if found is not None:
+                taken, day = found
+                index.setdefault(day, []).append((position, taken))
+        self._day_index = (items, tz, index)
+        return index
+
+    def _shown_oldest_first(self, items: list[MediaItem]):
+        """Indices of photos shown this cycle, the one shown longest ago first."""
+        where: dict[str, int] = {}
+        for index, item in enumerate(items):
+            where.setdefault(_photo_key(item), index)
+        ids = self._cycle_ids
+        for old in self._random_order[: self._random_pos]:
+            index = where.get(ids[old])
+            if index is not None and index != self._index:
+                yield index
+
+    async def _scan_for_partner(
+        self,
+        items: list[MediaItem],
+        candidates,
+        is_portrait_canvas: bool,
+        width: int,
+        height: int,
+        limit: int,
+        *,
+        tried: set[int],
+        skip=None,
+        downloads_only: bool = False,
+    ) -> tuple[Image.Image, int] | None:
+        """Return the first usable partner among ``candidates`` and its index."""
         tries = 0
         for idx in candidates:
             if tries >= limit:
                 break
             it = items[idx]
-            tries += 1
+            if not downloads_only:
+                tries += 1
 
+            if idx in tried or (skip is not None and skip(idx)):
+                continue
             if it.url in self._recent_urls or _is_video(it):
                 continue
 
@@ -1856,7 +2305,10 @@ class AlbumSlideshowCamera(Camera):
                 # Metadata says this one is the wrong orientation for pairing; skip.
                 continue
 
-            b = await self._fetch_bytes(it.url)
+            if downloads_only:
+                tries += 1
+            tried.add(idx)
+            b = await self._fetch_bytes(sized_photo_url(it.url, it.width, it.height, (width, height)))
             if not b:
                 continue
 
@@ -1868,7 +2320,7 @@ class AlbumSlideshowCamera(Camera):
             if ip.is_portrait_item(it, img) != is_portrait_canvas:
                 # Only the chosen partner needs faces and caption fields.
                 await self._ensure_enriched(it)
-                return img, it
+                return img, idx
             ip.safe_close(img)
 
         return None
@@ -1879,7 +2331,7 @@ class AlbumSlideshowCamera(Camera):
         )
         count = len(items)
         if count <= 1 or min(weights) == max(weights):
-            return self._next_random_index(count)
+            return self._next_random_index(count, items)
         cooldown = min(5, max(1, count // 10))
         recent = set(self._recent_urls[-cooldown:])
         candidates = [
@@ -1890,24 +2342,66 @@ class AlbumSlideshowCamera(Camera):
             candidates = [index for index in range(count) if index != self._index]
         return self._rng.choices(candidates, weights=[weights[index] for index in candidates], k=1)[0]
 
-    def _next_random_index(self, count: int) -> int:
+    def _next_random_index(self, count: int, items: list[MediaItem]) -> int:
         if count <= 1:
             self._random_order = [0]
             self._random_pos = 0
+            self._cycle_ids = ()
+            self._cycle_held = 0
             return 0
 
-        needs_new_cycle = len(self._random_order) != count or self._random_pos >= len(self._random_order)
-        if needs_new_cycle:
-            self._random_order = list(range(count))
-            self._rng.shuffle(self._random_order)
-            self._random_pos = 0
-
-            if self._random_order and self._random_order[0] == self._index:
-                self._random_order.append(self._random_order.pop(0))
+        ids = tuple(_photo_key(item) for item in items)
+        if ids != self._cycle_ids and self._random_pos < len(self._random_order):
+            self._carry_cycle_over(ids)
+        if ids != self._cycle_ids or self._random_pos >= len(self._random_order):
+            self._start_random_cycle(ids)
 
         idx = self._random_order[self._random_pos]
         self._random_pos += 1
         return idx
+
+    def _carry_cycle_over(self, ids: tuple[str, ...]) -> None:
+        """Map an unfinished cycle onto a changed playlist; shown photos stay shown."""
+        old_ids, order, pos = self._cycle_ids, self._random_order, self._random_pos
+        position: dict[str, int] = {}
+        for index, key in enumerate(ids):
+            position.setdefault(key, index)
+        shown: dict[int, None] = {}
+        for old in order[:pos]:
+            new = position.get(old_ids[old]) if old < len(old_ids) else None
+            if new is not None:
+                shown.setdefault(new)
+        held_from = max(pos, len(order) - self._cycle_held)
+        held_ids = {old_ids[old] for old in order[held_from:] if old < len(old_ids)}
+        rest = [index for index in range(len(ids)) if index not in shown and ids[index] not in held_ids]
+        held = [index for index in range(len(ids)) if index not in shown and ids[index] in held_ids]
+        self._rng.shuffle(rest)
+        self._rng.shuffle(held)
+        self._random_order = [*shown, *rest, *held]
+        self._random_pos = len(shown)
+        self._cycle_ids = ids
+        self._cycle_held = len(held)
+
+    def _start_random_cycle(self, ids: tuple[str, ...]) -> None:
+        """Shuffle a new cycle with the previous cycle's last half at the end.
+
+        Every photo then waits at least half the album before it comes back.
+        """
+        old_ids = self._cycle_ids
+        previous = [old_ids[old] for old in self._random_order[: self._random_pos] if old < len(old_ids)]
+        if previous:
+            held = set(previous[-max(1, len(ids) // 2):])
+        elif 0 <= self._index < len(ids):
+            held = {ids[self._index]}
+        else:
+            held = set()
+        order = list(range(len(ids)))
+        self._rng.shuffle(order)
+        tail = [i for i in order if ids[i] in held]
+        self._random_order = [i for i in order if ids[i] not in held] + tail
+        self._random_pos = 0
+        self._cycle_ids = ids
+        self._cycle_held = len(tail)
 
     async def _fetch_bytes(self, url: str) -> bytes | None:
         key = self._download_key(url)
@@ -2000,11 +2494,14 @@ class AlbumSlideshowCamera(Camera):
         return None
 
     def _image_request_params(self, url: str) -> dict[str, str] | None:
-        """Session query params added at fetch time only (UGREEN ``ugk``)."""
-        params = getattr(self.coordinator, "image_request_params", None)
-        if params and isinstance(url, str) and url.startswith("http"):
-            return dict(params)
-        return None
+        """Query params added at fetch time only (UGREEN ``ugk``, media ``authSig``)."""
+        if not (isinstance(url, str) and url.startswith("http")):
+            return None
+        params = dict(getattr(self.coordinator, "image_request_params", None) or {})
+        sign = getattr(self.coordinator, "media_link_signature", None)
+        if sign is not None and (signature := sign(url)):
+            params["authSig"] = signature
+        return params or None
 
     async def _http_get(self, url: str, *, signed: bool = False) -> bytes | None:
         """Fetch one remote image with validation and a hard timeout.

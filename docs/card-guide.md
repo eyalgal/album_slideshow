@@ -16,8 +16,8 @@ transition entirely in the browser. The server renders one still per slide
 change; the card handles transitions in CSS.
 
 The card is registered automatically when the integration loads; you do **not**
-need to add it as a HACS frontend repository or configure a Lovelace resource
-manually. After installing or upgrading, hard-refresh the dashboard once
+need to install a separate card from the Marketplace or HACS, or add a dashboard
+resource manually. After installing or upgrading, hard-refresh the dashboard once
 (Ctrl+Shift+R) so the browser picks up the script.
 
 A visual editor is available: pick **Album Slideshow** from the card picker
@@ -135,8 +135,10 @@ photo_controls: on_demand
 caption:                    # overlay selected photo metadata
   show: [date, location]    #   fields below; order = display order
   position: bottom-left     #   top/center/bottom + -left/-center/-right, or center
+  style: stacked            #   stacked | inline | big_clock | big_clock_side
+  size: medium              #   big clock styles: small | medium | large
   date_format: medium       #   medium | full | month_year | year | numeric
-                            #     | weekday | relative, or a custom token string
+                            #     | weekday | weekday_short | relative, or a custom token string
                             #     (YYYY, MMMM, MMM, MM, M, DD, D, dddd, ddd, REL)
   per_image: true           #   caption each half of a portrait pair separately
   color: '#ffffff'          #   any CSS color
@@ -147,7 +149,7 @@ caption:                    # overlay selected photo metadata
 
 ## Transitions and Captions
 
-- `transition: random` picks a different effect per slide and avoids repeating the previous one. Effects are `none`, `fade`, `slide-left`, `slide-right`, `slide-up`, `slide-down`, `wipe-left`, `wipe-right`, and `zoom`; `duration` and `easing` control the timing.
+- `transition: random` picks a different effect per slide and avoids repeating the previous one. Effects are `none`, `fade`, `slide-left`, `slide-right`, `slide-up`, `slide-down`, `wipe-left`, `wipe-right`, and `zoom`; `duration` and `easing` control the timing. `fade` and `zoom` bring the new photo in over the old one, so the picture never dims halfway. Each transition starts once the new photo is ready to show.
 - `fit: auto` reads the camera's `fill_mode` attribute, or `video_fill_mode` on a video slide. `blur` renders the slide as `contain` plus a blurred backdrop layer behind it.
 - `videos` (default `true`) plays [video slides](provider-setup.md#immich-videos) over the camera's poster frame, and Live Photo motion over its still, pausing them with the slideshow. Set it to `false` for a card that should only show stills, for example on a slow tablet.
 - `video_audio` (default `off`) controls video sound. `muted` starts videos silent and shows a speaker button in the top-left corner; tap it to turn sound on. `on` plays videos with sound when the browser allows it. Browsers only allow sound once the page has been tapped or clicked, so if sound is blocked the video plays muted and the same button appears. In both modes the button's last choice applies to later videos until the page reloads. Kiosk browsers such as Fully Kiosk usually have their own setting to allow autoplay with sound. (`true` and `false` from earlier versions mean `on` and `off`.)
@@ -155,6 +157,7 @@ caption:                    # overlay selected photo metadata
 - **Caption overlays:** use `captions:` for multiple independently styled overlays; the original single `caption:` configuration still works. Omit both to disable captions, or set `captions: []`. Availability varies by [provider](provider-setup.md#choose-a-provider), and missing fields are skipped. Google enrichment supplies descriptions and camera metadata; generic Media Source has no equivalent metadata path. On a pair, `per_image: true` anchors each photo's own metadata to its half; set it to `false` for a single caption over the whole frame.
 - `date_format` accepts a preset name or a custom token string. Presets are locale-aware (they follow your Home Assistant language). Example custom format: `'D MMMM YYYY'` -> `29 July 2023`. The `REL` token inserts relative time, so `'D MMMM YYYY - REL'` -> `29 July 2023 - 3 years ago`.
 - Every slide commit increments the camera's `frame_id` attribute. The card cache-busts the camera proxy URL with that value, so the browser refetches a fresh JPEG on every change instead of serving a stale cached image.
+- The card asks the camera proxy for a photo sized to the card on screen, rounded up to one of a few fixed widths, so wall tablets download and decode less.
 - If the entity is unavailable, the card shows a "Camera not ready" placeholder.
 
 ### Caption Fields
@@ -218,6 +221,8 @@ Captions containing only today's date, time, or weather appear once over the who
 frame. Captions that also include photo metadata follow their own `per_image`
 setting. Captions sharing the same position stack in list order. Other
 positions reserve space for one another, and crowded text shrinks to fit.
+The clock, today's date and the weather stay on screen when the photo changes;
+photo details cross-fade with the photo they describe.
 
 ```yaml
 type: custom:album-slideshow-card
@@ -250,6 +255,66 @@ existing single-caption configurations need no migration.
 For today's date, `current_date_format` takes precedence over `date_format`;
 existing configurations that used only `date_format` continue to work.
 
+### Caption Styles
+
+Each caption has a **Style** (`style`):
+
+| `style` | Layout |
+|---|---|
+| `stacked` (default) | One item per line |
+| `inline` | All items on one line, separated by dots, such as `Lake Tahoe · 2 weeks ago` |
+| `big_clock` | A big clock, with today's date and the weather on one line below it |
+| `big_clock_side` | Today's date, then a big clock with the weather beside it |
+
+The two big clock styles always show today's date, the time and, once you pick
+a **Weather source**, the weather, so they have no content list. They show the
+time without AM or PM, today's date as a short weekday such as `Fri, Aug 7`
+unless you pick another format, and the weather as an icon and a whole-number
+temperature such as `71°`. **Size** (`size`: `small`, `medium` or `large`)
+follows the size of the card, so the clock looks the same on a phone and on a
+wall tablet. With **Text shadow** on, a soft shade behind the clock keeps it
+readable on bright photos.
+
+![The big clock at Small, Medium and Large](caption-sizes.jpg)
+
+**Font weight** (`font_weight`) sets the clock's weight, from `light` to
+`bold`. The date and weather follow it, but never get lighter than `normal`,
+so the smaller text stays easy to read. Without a weight, **Big clock** uses a
+light clock and **Big clock with weather** a normal one.
+
+![The big clock with weather at Light, Normal and Bold](caption-weights.jpg)
+
+For the full look, add a second caption with the photo's place and date on one
+line:
+
+```yaml
+captions:
+  - style: big_clock
+    size: medium
+    font_weight: light
+    weather_entity: weather.home
+    position: bottom-left
+  - show: [location, date]
+    style: inline
+    date_format: relative
+    position: bottom-right
+```
+
+### Languages
+
+The card, its editor and the integration's setup screens follow the language set
+in your Home Assistant profile.
+They're available in English, Chinese (Simplified and Traditional), Danish,
+Dutch, French, German, Hebrew, Italian, Polish, Portuguese (Portugal and
+Brazil), Spanish and Swedish. Other languages show the card's own text in
+English; dates and weather are still in your language. In Hebrew, caption text
+runs right to left, while caption positions stay where you put them.
+
+![The card in German, French and Hebrew](caption-languages.jpg)
+
+Place names, descriptions and file names are shown as the photo source
+provides them.
+
 ### Full-Screen Dashboard Example
 
 ![Full-screen photo dashboard with a clock, temperature, and photo date and location](fullscreen-dashboard.jpg)
@@ -263,6 +328,10 @@ also work in an ordinary dashboard card.
 Full-screen or kiosk display and automatic screensaver activation are provided
 by your dashboard, browser, or device configuration, not by the card. The card
 supplies the slideshow and captions; it does not turn screensaver mode on.
+
+To fill the screen edge to edge, set the camera's **Aspect ratio** to your
+screen's shape and the card's `aspect_ratio` to the same value, for example
+5:3 and `5/3` for a 2000x1200 tablet.
 
 ### Weather Captions
 
@@ -325,10 +394,12 @@ under the slideshow's **Configure > Photo metadata and privacy**, then select
 GPS reading alone supplies coordinates as attributes, not a place-name caption.
 Both location options are off by default and independent of camera metadata.
 
-The card editor also exposes **Custom lookback days** and **Shuffle age bias**
-under Slideshow settings when the corresponding modes are selected. These are
-integration controls, not card YAML settings. See the
-[lookback and shuffle reference](reference.md#custom-lookback-and-age-bias).
+The card editor also exposes **Custom lookback days**, **Shuffle age bias**,
+and **Blur brightness** under Slideshow settings when the corresponding modes
+are selected (a custom date filter, random order, and the Blur fill mode).
+These are integration controls, not card YAML settings. See the
+[lookback and shuffle reference](reference.md#custom-lookback-and-age-bias)
+and the [fill modes](reference.md#fill-modes).
 
 See the [rendering reference](reference.md#rendering-options) for fill modes,
 orientation pairing, aspect ratios, and transparent dividers.

@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from typing import Any
+from urllib.parse import urlparse
 
 import voluptuous as vol
 from homeassistant import config_entries
@@ -12,8 +14,8 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
 # Sentinel values for the "Select all" options in the multi-selects.
-_ALL_PEOPLE = "__all_people__"
-_ALL_ALBUMS = "__all_albums__"
+_ALL_PEOPLE = "all_people"
+_ALL_ALBUMS = "all_albums"
 
 from .google_albums import album_url_data, album_urls_from_data, parse_album_urls
 from .const import (
@@ -33,6 +35,8 @@ from .const import (
     CONF_REVERSE_GEOCODE,
     CONF_HIDE_HOME_COUNTRY,
     DEFAULT_HIDE_HOME_COUNTRY,
+    CONF_OSM_PLACE_NAMES,
+    DEFAULT_OSM_PLACE_NAMES,
     CONF_IMMICH_URL,
     CONF_IMMICH_API_KEY,
     CONF_IMMICH_SELECTION_TYPE,
@@ -151,18 +155,59 @@ def _normalize_local_path(hass, path: str) -> str:
 
 
 ALBUM_URL_RE = re.compile(r"^https?://photos\.app\.goo\.gl/[^/]+/?$")
+# A shared-album link inside a pasted word, with or without https://.
+_ALBUM_LINK_RE = re.compile(
+    r"(?:https?://)?(?:photos\.app\.goo\.gl/(?P<short>[A-Za-z0-9_-]+)"
+    r"|photos\.google\.com/(?:u/\d+/)?share/(?P<album>[A-Za-z0-9_-]+)\?key=(?P<key>[A-Za-z0-9_-]+))",
+    re.IGNORECASE,
+)
+
+def _choice(translation_key: str, options: list[str]) -> Any:
+    """A dropdown whose labels come from ``selector`` in the translations."""
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=options,
+            mode=selector.SelectSelectorMode.DROPDOWN,
+            translation_key=translation_key,
+        )
+    )
+
 
 def _album_urls_selector() -> Any:
     """One text field per shared-album link, with an Add button for more."""
     return selector.TextSelector(selector.TextSelectorConfig(multiple=True))
 
 
+def _album_link(word: str) -> str | None:
+    """The shared-album link in one pasted word, rebuilt cleanly."""
+    if ALBUM_URL_RE.match(word):
+        return word  # links that always passed are stored exactly as typed
+    m = _ALBUM_LINK_RE.search(word)
+    if m is None:
+        return None
+    if m["short"]:
+        return f"https://photos.app.goo.gl/{m['short']}"
+    return f"https://photos.google.com/share/{m['album']}?key={m['key']}"
+
+
 def _validate_album_urls(value: Any) -> tuple[list[str], str | None]:
     """Parse the album-links field: (links, error key or None)."""
-    urls = parse_album_urls(value if isinstance(value, (str, list, tuple)) else "")
-    if not urls or not all(ALBUM_URL_RE.match(url) for url in urls):
-        return urls, "invalid_album_url"
-    return urls, None
+    fields = [value] if isinstance(value, str) else value if isinstance(value, (list, tuple)) else []
+    urls: list[str] = []
+    for field in fields:
+        if not isinstance(field, str):
+            continue
+        # Copied links can carry invisible characters, such as direction marks.
+        words = parse_album_urls("".join(c for c in field if unicodedata.category(c) != "Cf"))
+        if not words:
+            continue
+        links = [_album_link(word) for word in words]
+        # Words around a link are fine; a field with no link, or another link, is not.
+        if not any(links) or any("/" in word and not link for word, link in zip(words, links)):
+            return [], "invalid_album_url"
+        urls.extend(link for link in links if link)
+    urls = parse_album_urls(urls)
+    return urls, None if urls else "invalid_album_url"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -172,6 +217,17 @@ def _describe_error(err: BaseException) -> str:
     status = getattr(err, "status", None)
     detail = str(err) or type(err).__name__
     return f"HTTP {status}: {detail}" if status else f"{type(err).__name__}: {detail}"
+
+
+def _synology_address_error(url: str) -> str | None:
+    """Flag addresses that can never reach the DSM API, before trying to log in."""
+    host = urlparse(url if "://" in url else f"//{url}").hostname or ""
+    # The QuickConnect portal, or a bare QuickConnect ID, only works in a browser.
+    if host in ("quickconnect.to", "quickconnect.cn") or not ("." in url or ":" in url):
+        return "synology_quickconnect"
+    if not url.lower().startswith(("http://", "https://")):
+        return "synology_url_scheme"
+    return None
 
 
 def _redact_token(token: str | None) -> str:
@@ -257,6 +313,7 @@ def _immich_select_schema(
                     multiple=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     custom_value=False,
+                    translation_key="albums",
                 )
             )
         )
@@ -274,6 +331,7 @@ def _immich_select_schema(
                     multiple=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     custom_value=False,
+                    translation_key="people",
                 )
             )
         )
@@ -296,7 +354,7 @@ def _immich_select_schema(
             CONF_IMMICH_IMAGE_SIZE,
             default=_default(CONF_IMMICH_IMAGE_SIZE, DEFAULT_IMMICH_IMAGE_SIZE),
         )
-    ] = vol.In(IMMICH_IMAGE_SIZE_OPTIONS)
+    ] = _choice("immich_image_size", IMMICH_IMAGE_SIZE_OPTIONS)
     fields[
         vol.Optional(
             CONF_IMMICH_INCLUDE_VIDEOS,
@@ -480,18 +538,21 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         schema = vol.Schema(
             {
-                vol.Required(CONF_PROVIDER, default=PROVIDER_GOOGLE_SHARED): vol.In({
-                    PROVIDER_GOOGLE_SHARED: "Google Photos",
-                    PROVIDER_LOCAL_FOLDER: "Local Folder",
-                    PROVIDER_IMMICH: "Immich (direct API, full metadata)",
-                    PROVIDER_PHOTOPRISM: "PhotoPrism (direct API, full metadata)",
-                    PROVIDER_ICLOUD: "iCloud Shared Album",
-                    PROVIDER_SYNOLOGY: "Synology Photos (direct API, full metadata)",
-                    PROVIDER_NEXTCLOUD: "Nextcloud (WebDAV folder or public album link)",
-                    PROVIDER_ENTE: "Ente Photos (public album link)",
-                    PROVIDER_UGREEN: "UGREEN NAS (UGOS Photos, experimental)",
-                    PROVIDER_MEDIA_SOURCE: "Media Source (any source, no metadata)",
-                })
+                vol.Required(CONF_PROVIDER, default=PROVIDER_GOOGLE_SHARED): _choice(
+                    "provider",
+                    [
+                        PROVIDER_GOOGLE_SHARED,
+                        PROVIDER_LOCAL_FOLDER,
+                        PROVIDER_IMMICH,
+                        PROVIDER_PHOTOPRISM,
+                        PROVIDER_ICLOUD,
+                        PROVIDER_SYNOLOGY,
+                        PROVIDER_NEXTCLOUD,
+                        PROVIDER_ENTE,
+                        PROVIDER_UGREEN,
+                        PROVIDER_MEDIA_SOURCE,
+                    ],
+                )
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema)
@@ -740,11 +801,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(
                     CONF_PHOTOPRISM_AUTH_METHOD,
                     default=PHOTOPRISM_AUTH_APP_PASSWORD,
-                ): vol.In(
-                    {
-                        PHOTOPRISM_AUTH_APP_PASSWORD: "App password (recommended)",
-                        PHOTOPRISM_AUTH_USER_PASSWORD: "Username + password",
-                    }
+                ): _choice(
+                    "photoprism_auth_method",
+                    [PHOTOPRISM_AUTH_APP_PASSWORD, PHOTOPRISM_AUTH_USER_PASSWORD],
                 ),
                 vol.Optional(CONF_PHOTOPRISM_TOKEN): selector.TextSelector(
                     selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
@@ -835,6 +894,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     multiple=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     custom_value=False,
+                    translation_key="albums",
                 )
             )
         if self._pp_people:
@@ -850,6 +910,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     multiple=True,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                     custom_value=False,
+                    translation_key="people",
                 )
             )
         fields[vol.Optional("favorites", default=False)] = selector.BooleanSelector()
@@ -858,12 +919,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Optional(
                 CONF_PHOTOPRISM_IMAGE_SIZE, default=DEFAULT_PHOTOPRISM_IMAGE_SIZE
             )
-        ] = vol.In(
-            {
-                PHOTOPRISM_IMAGE_PREVIEW: "Preview (1280px)",
-                PHOTOPRISM_IMAGE_FULLSIZE: "Full size (1920px)",
-                PHOTOPRISM_IMAGE_ORIGINAL: "High detail (2560px)",
-            }
+        ] = _choice(
+            "photoprism_image_size",
+            [
+                PHOTOPRISM_IMAGE_PREVIEW,
+                PHOTOPRISM_IMAGE_FULLSIZE,
+                PHOTOPRISM_IMAGE_ORIGINAL,
+            ],
         )
         schema = vol.Schema(fields)
         return self.async_show_form(
@@ -924,11 +986,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_ICLOUD_URL): str,
                 vol.Optional(
                     CONF_ICLOUD_IMAGE_SIZE, default=DEFAULT_ICLOUD_IMAGE_SIZE
-                ): vol.In(
-                    {
-                        ICLOUD_IMAGE_FULL: "Full size (best for slideshow)",
-                        ICLOUD_IMAGE_PREVIEW: "Preview (thumbnail, fastest)",
-                    }
+                ): _choice(
+                    "icloud_image_size", [ICLOUD_IMAGE_FULL, ICLOUD_IMAGE_PREVIEW]
                 ),
             }
         )
@@ -951,22 +1010,26 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             from . import synology as syn_api
 
-            client = syn_api.SynologyClient(
-                self.hass,
-                url,
-                username=username,
-                password=password,
-                space=space,
-            )
-            try:
-                await client.async_login(otp_code=otp or None)
-            except syn_api.SynologyOtpRequired:
-                errors["otp_code"] = "synology_otp_required"
-            except Exception as err:  # noqa: BLE001 - any failure means bad URL/creds
-                _LOGGER.warning(
-                    "Synology login failed for %s: %s", url, _describe_error(err)
+            address_error = _synology_address_error(url)
+            if address_error:
+                errors["base"] = address_error
+            else:
+                client = syn_api.SynologyClient(
+                    self.hass,
+                    url,
+                    username=username,
+                    password=password,
+                    space=space,
                 )
-                errors["base"] = "synology_cannot_connect"
+                try:
+                    await client.async_login(otp_code=otp or None)
+                except syn_api.SynologyOtpRequired:
+                    errors["otp_code"] = "synology_otp_required"
+                except Exception as err:  # noqa: BLE001 - any failure means bad URL/creds
+                    _LOGGER.warning(
+                        "Synology login failed for %s: %s", url, _describe_error(err)
+                    )
+                    errors["base"] = "synology_cannot_connect"
 
             if not errors:
                 # Login worked, so the URL and credentials are fine. Albums and
@@ -1044,11 +1107,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ),
                 vol.Required(
                     CONF_SYNOLOGY_SPACE, default=SYNOLOGY_SPACE_PERSONAL
-                ): vol.In(
-                    {
-                        SYNOLOGY_SPACE_PERSONAL: "Personal (My Photos and albums shared with you)",
-                        SYNOLOGY_SPACE_SHARED: "Shared Space (all of its photos)",
-                    }
+                ): _choice(
+                    "synology_space", [SYNOLOGY_SPACE_PERSONAL, SYNOLOGY_SPACE_SHARED]
                 ),
                 vol.Optional("otp_code"): str,
             }
@@ -1160,12 +1220,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Optional(
                 CONF_SYNOLOGY_IMAGE_SIZE, default=DEFAULT_SYNOLOGY_IMAGE_SIZE
             )
-        ] = vol.In(
-            {
-                SYNOLOGY_IMAGE_LARGE: "Large (best for slideshow)",
-                SYNOLOGY_IMAGE_MEDIUM: "Medium",
-                SYNOLOGY_IMAGE_SMALL: "Small (thumbnail, fastest)",
-            }
+        ] = _choice(
+            "synology_image_size",
+            [SYNOLOGY_IMAGE_LARGE, SYNOLOGY_IMAGE_MEDIUM, SYNOLOGY_IMAGE_SMALL],
         )
         return self.async_show_form(
             step_id=(
@@ -1313,11 +1370,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             {
                 vol.Required(
                     CONF_NEXTCLOUD_AUTH_MODE, default=DEFAULT_NEXTCLOUD_AUTH_MODE
-                ): vol.In(
-                    {
-                        NEXTCLOUD_AUTH_MODE_FOLDER: "Authenticated WebDAV folder",
-                        NEXTCLOUD_AUTH_MODE_PUBLIC: "Public album link",
-                    }
+                ): _choice(
+                    "nextcloud_auth_mode",
+                    [NEXTCLOUD_AUTH_MODE_FOLDER, NEXTCLOUD_AUTH_MODE_PUBLIC],
                 ),
             }
         )
@@ -1390,11 +1445,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 ),
                 vol.Optional(
                     CONF_NEXTCLOUD_IMAGE_SIZE, default=DEFAULT_NEXTCLOUD_IMAGE_SIZE
-                ): vol.In(
-                    {
-                        NEXTCLOUD_IMAGE_PREVIEW: "Preview (smoothest slideshow)",
-                        NEXTCLOUD_IMAGE_ORIGINAL: "Original (full quality, slower)",
-                    }
+                ): _choice(
+                    "nextcloud_image_size",
+                    [NEXTCLOUD_IMAGE_PREVIEW, NEXTCLOUD_IMAGE_ORIGINAL],
                 ),
             }
         )
@@ -1455,11 +1508,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_NEXTCLOUD_URL): str,
                 vol.Optional(
                     CONF_NEXTCLOUD_IMAGE_SIZE, default=DEFAULT_NEXTCLOUD_IMAGE_SIZE
-                ): vol.In(
-                    {
-                        NEXTCLOUD_IMAGE_PREVIEW: "Preview (smoothest slideshow)",
-                        NEXTCLOUD_IMAGE_ORIGINAL: "Original (full quality, slower)",
-                    }
+                ): _choice(
+                    "nextcloud_image_size",
+                    [NEXTCLOUD_IMAGE_PREVIEW, NEXTCLOUD_IMAGE_ORIGINAL],
                 ),
             }
         )
@@ -1525,11 +1576,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_ENTE_URL): str,
                 vol.Optional(
                     CONF_ENTE_IMAGE_SIZE, default=DEFAULT_ENTE_IMAGE_SIZE
-                ): vol.In(
-                    {
-                        ENTE_IMAGE_FULL: "Full quality (original file)",
-                        ENTE_IMAGE_PREVIEW: "Preview (faster, softer)",
-                    }
+                ): _choice(
+                    "ente_image_size", [ENTE_IMAGE_FULL, ENTE_IMAGE_PREVIEW]
                 ),
                 vol.Optional(CONF_ENTE_API_ORIGIN): str,
             }
@@ -1782,8 +1830,23 @@ class ImmichOptionsFlow(config_entries.OptionsFlow):
                 }
                 if not new_data[CONF_IMMICH_FILTER]:
                     new_data.pop(CONF_IMMICH_FILTER)
+                osm_names = bool(user_input.get(
+                    CONF_OSM_PLACE_NAMES,
+                    entry.options.get(CONF_OSM_PLACE_NAMES, DEFAULT_OSM_PLACE_NAMES),
+                ))
+                geocode = bool(user_input.get(
+                    CONF_REVERSE_GEOCODE,
+                    entry.options.get(CONF_REVERSE_GEOCODE, DEFAULT_REVERSE_GEOCODE),
+                ))
+                # When OpenStreetMap names stop replacing Immich's, re-read
+                # every photo so Immich's own names come back; the cache
+                # holds only ours.
+                osm_names_dropped = not (osm_names and geocode) and bool(
+                    entry.options.get(CONF_OSM_PLACE_NAMES, DEFAULT_OSM_PLACE_NAMES)
+                    and entry.options.get(CONF_REVERSE_GEOCODE, DEFAULT_REVERSE_GEOCODE)
+                )
                 try:
-                    if _immich_source_changed(entry.data, new_data):
+                    if osm_names_dropped or _immich_source_changed(entry.data, new_data):
                         await _async_clear_item_cache(self.hass, entry.entry_id)
                 except Exception as err:
                     _LOGGER.warning(
@@ -1794,14 +1857,12 @@ class ImmichOptionsFlow(config_entries.OptionsFlow):
                 else:
                     options = {
                         **entry.options,
-                        CONF_REVERSE_GEOCODE: user_input.get(
-                            CONF_REVERSE_GEOCODE,
-                            entry.options.get(CONF_REVERSE_GEOCODE, DEFAULT_REVERSE_GEOCODE),
-                        ),
+                        CONF_REVERSE_GEOCODE: geocode,
                         CONF_HIDE_HOME_COUNTRY: user_input.get(
                             CONF_HIDE_HOME_COUNTRY,
                             entry.options.get(CONF_HIDE_HOME_COUNTRY, DEFAULT_HIDE_HOME_COUNTRY),
                         ),
+                        CONF_OSM_PLACE_NAMES: osm_names,
                     }
                     self.hass.config_entries.async_update_entry(
                         entry, data=new_data, title=fields[CONF_ALBUM_NAME], options=options
@@ -1831,6 +1892,9 @@ class ImmichOptionsFlow(config_entries.OptionsFlow):
             ))): bool,
             vol.Required(CONF_HIDE_HOME_COUNTRY, default=bool(entry.options.get(
                 CONF_HIDE_HOME_COUNTRY, DEFAULT_HIDE_HOME_COUNTRY,
+            ))): bool,
+            vol.Required(CONF_OSM_PLACE_NAMES, default=bool(entry.options.get(
+                CONF_OSM_PLACE_NAMES, DEFAULT_OSM_PLACE_NAMES,
             ))): bool,
         })
         return self.async_show_form(
