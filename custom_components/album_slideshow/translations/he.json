@@ -48,6 +48,7 @@
           "album_name": "שם",
           "albums": "אלבומים",
           "people": "אנשים",
+          "pets": "חיות מחמד",
           "favorites": "כולל מועדפים",
           "immich_filter": "מסנן חיפוש נוסף (JSON, אופציונלי)",
           "immich_image_size": "איכות תמונה",
@@ -234,6 +235,7 @@
           "album_name": "שם",
           "albums": "אלבומים",
           "people": "אנשים",
+          "pets": "חיות מחמד",
           "favorites": "כולל מועדפים",
           "immich_filter": "מסנן חיפוש נוסף (JSON, אופציונלי)",
           "immich_image_size": "איכות תמונה",
@@ -299,6 +301,11 @@
     "people": {
       "options": {
         "all_people": "בחירת כל האנשים"
+      }
+    },
+    "pets": {
+      "options": {
+        "all_pets": "בחירת כל חיות המחמד"
       }
     },
     "immich_image_size": {

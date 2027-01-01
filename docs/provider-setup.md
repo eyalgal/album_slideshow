@@ -156,6 +156,7 @@ Tick any mix of these and they are combined into one slideshow:
 |--------|--------------|
 | **Albums** | Photos from the albums you pick (searchable, with **Select all**) |
 | **People** | Photos of the people you pick (searchable, with **Select all**) |
+| **Pets** | Photos of the named pets you pick. Only shown for [Noodle Gallery](https://github.com/open-noodle/gallery) servers with recognized pets |
 | **Include favorites** | Everything you have favorited in Immich |
 
 Immich has no "OR" search, so the integration queries each album and each

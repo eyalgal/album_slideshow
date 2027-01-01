@@ -58,3 +58,4 @@ def test_every_dropdown_choice_has_a_label():
 
     assert config_flow._ALL_ALBUMS in ENGLISH["selector"]["albums"]["options"]
     assert config_flow._ALL_PEOPLE in ENGLISH["selector"]["people"]["options"]
+    assert config_flow._ALL_PETS in ENGLISH["selector"]["pets"]["options"]

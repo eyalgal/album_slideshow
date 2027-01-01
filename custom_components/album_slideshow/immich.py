@@ -8,6 +8,10 @@ API shape (Immich v1.13x / v3, ``/api`` prefix, ``x-api-key`` header):
 - ``GET /api/server/about`` -> ``{version, ...}`` (used to validate URL + key)
 - ``GET /api/albums`` -> ``[{id, albumName, assetCount}]``
 - ``GET /api/people`` -> ``{people: [{id, name}]}``
+- ``GET /api/people?type=pet`` -> the same shape, pets only. Noodle Gallery (an
+    Immich fork) only: it leaves pets out of the plain list and marks them
+    ``type: "pet"``. Immich ignores the parameter and returns its people. A pet
+    id works wherever a person id does.
 - ``POST /api/search/metadata`` ``{albumIds|personIds, type, size, page}``
     -> ``{assets: {items: [...], total, nextPage}}``. List items carry
     ``id``/``type``/``localDateTime``/``fileCreatedAt``/``width``/``height``/
@@ -373,6 +377,11 @@ def parse_asset_exif(asset: Any) -> dict[str, Any]:
     return out
 
 
+def is_pet(person: Any) -> bool:
+    """True for a Noodle Gallery pet; Immich's people carry no ``type``."""
+    return isinstance(person, dict) and person.get("type") == "pet"
+
+
 def selected_person_ids(
     selection_type: str | None, selection_id: str | None
 ) -> set[str]:
@@ -612,6 +621,13 @@ class ImmichClient:
             people = data.get("people")
             return people if isinstance(people, list) else []
         return data if isinstance(data, list) else []
+
+    async def async_list_pets(self) -> list[dict[str, Any]]:
+        """Return Noodle Gallery's pets; always empty on Immich."""
+        data = await self._get("/api/people?type=pet&size=1000")
+        people = data.get("people") if isinstance(data, dict) else None
+        # Immich ignores ``type`` and answers with people, so check each one.
+        return [p for p in people or [] if is_pet(p)]
 
     async def async_collect_assets(
         self,

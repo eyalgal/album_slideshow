@@ -48,6 +48,7 @@
           "album_name": "Nome",
           "albums": "Album",
           "people": "Persone",
+          "pets": "Animali domestici",
           "favorites": "Includi preferiti",
           "immich_filter": "Filtro di ricerca aggiuntivo (JSON, facoltativo)",
           "immich_image_size": "Qualità dell'immagine",
@@ -234,6 +235,7 @@
           "album_name": "Nome",
           "albums": "Album",
           "people": "Persone",
+          "pets": "Animali domestici",
           "favorites": "Includi preferiti",
           "immich_filter": "Filtro di ricerca aggiuntivo (JSON, facoltativo)",
           "immich_image_size": "Qualità dell'immagine",
@@ -299,6 +301,11 @@
     "people": {
       "options": {
         "all_people": "Seleziona tutte le persone"
+      }
+    },
+    "pets": {
+      "options": {
+        "all_pets": "Seleziona tutti gli animali domestici"
       }
     },
     "immich_image_size": {

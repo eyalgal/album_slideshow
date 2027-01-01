@@ -48,6 +48,7 @@
           "album_name": "Namn",
           "albums": "Album",
           "people": "Personer",
+          "pets": "Husdjur",
           "favorites": "Inkludera favoriter",
           "immich_filter": "Extra sökfilter (JSON, valfritt)",
           "immich_image_size": "Bildkvalitet",
@@ -234,6 +235,7 @@
           "album_name": "Namn",
           "albums": "Album",
           "people": "Personer",
+          "pets": "Husdjur",
           "favorites": "Inkludera favoriter",
           "immich_filter": "Extra sökfilter (JSON, valfritt)",
           "immich_image_size": "Bildkvalitet",
@@ -299,6 +301,11 @@
     "people": {
       "options": {
         "all_people": "Markera alla personer"
+      }
+    },
+    "pets": {
+      "options": {
+        "all_pets": "Markera alla husdjur"
       }
     },
     "immich_image_size": {

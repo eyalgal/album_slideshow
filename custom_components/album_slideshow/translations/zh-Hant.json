@@ -48,6 +48,7 @@
           "album_name": "名稱",
           "albums": "相簿",
           "people": "人物",
+          "pets": "寵物",
           "favorites": "包含最愛",
           "immich_filter": "額外的搜尋篩選條件（JSON，選填）",
           "immich_image_size": "影像品質",
@@ -234,6 +235,7 @@
           "album_name": "名稱",
           "albums": "相簿",
           "people": "人物",
+          "pets": "寵物",
           "favorites": "包含最愛",
           "immich_filter": "額外的搜尋篩選條件（JSON，選填）",
           "immich_image_size": "影像品質",
@@ -299,6 +301,11 @@
     "people": {
       "options": {
         "all_people": "選擇所有人物"
+      }
+    },
+    "pets": {
+      "options": {
+        "all_pets": "選擇所有寵物"
       }
     },
     "immich_image_size": {
