@@ -1785,6 +1785,15 @@ test("a video slide plays over its poster once the poster has loaded", () => {
   assert.ok(video.classes.has("show"));
 });
 
+test("auto fit uses the camera's video fill mode for video slides only", () => {
+  const { card, attributes, video, show } = videoCardFixture();
+  Object.assign(attributes, { fill_mode: "cover", video_fill_mode: "contain" });
+  show(1);
+  assert.ok(video.classes.has("fit-contain"));
+  assert.equal(card._resolvedFit({ ...attributes, media_kind: "image" }).fit, "cover");
+  assert.equal(card._resolvedFit({ ...attributes, media_kind: "live_photo" }).fit, "cover");
+});
+
 test("the next photo stops the clip and drops its source", () => {
   const { attributes, video, show } = videoCardFixture();
   show(1);
@@ -2209,7 +2218,10 @@ test("the editor offers Blur brightness while the camera blurs and drives its nu
   assert.equal(JSON.stringify(calls), JSON.stringify([
     ["number", "set_value", { entity_id: "number.blur", value: 40 }],
   ]));
-  editor._hass.states["camera.album"].attributes.fill_mode = "cover";
+  const attributes = editor._hass.states["camera.album"].attributes;
+  Object.assign(attributes, { fill_mode: "cover", video_fill_mode: "blur" });
+  assert.ok(editor._liveSchema().some(field => field.name === "live_blur_brightness"));
+  attributes.video_fill_mode = "cover";
   assert.ok(!editor._liveSchema().some(field => field.name === "live_blur_brightness"));
 });
 
