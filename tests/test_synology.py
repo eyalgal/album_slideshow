@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
+
 from custom_components.album_slideshow import synology as syn
 
 
@@ -422,4 +426,57 @@ def test_image_headers_cookie_only_without_token():
     assert headers == {"Cookie": "id=SID"}
 
 
+# ── _get: request headers ──────────────────────────────────────────────────
 
+class _Session:
+    """Records the headers of each request and answers with an empty success."""
+
+    def __init__(self):
+        self.headers = []
+
+    def get(self, _url, *, params, headers):
+        self.headers.append(headers)
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return False
+
+    async def json(self, content_type=None):
+        return {"success": True, "data": {"list": []}}
+
+
+def _client_with_session(monkeypatch, language):
+    """Build a client for a Home Assistant language and record its requests."""
+    session = _Session()
+    monkeypatch.setattr(syn, "async_get_clientsession", lambda _hass: session)
+    hass = SimpleNamespace(config=SimpleNamespace(language=language))
+    c = syn.SynologyClient(hass, "http://nas:5000", "u", "p")
+    c._sid = "SID"
+    return c, session
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("de", "de,en;q=0.5"),
+        ("pt-BR", "pt-BR,en;q=0.5"),
+        ("en", "en"),
+        (None, "en"),
+    ],
+)
+def test_get_sends_home_assistant_language(monkeypatch, language, expected):
+    c, session = _client_with_session(monkeypatch, language)
+    asyncio.run(c.async_collect_assets())
+    assert session.headers == [{"Accept-Language": expected}]
+
+
+def test_get_keeps_synotoken_next_to_language(monkeypatch):
+    c, session = _client_with_session(monkeypatch, "de")
+    c._synotoken = "TOK123"
+    asyncio.run(c.async_collect_assets())
+    assert session.headers == [
+        {"Accept-Language": "de,en;q=0.5", "X-SYNO-TOKEN": "TOK123"}
+    ]

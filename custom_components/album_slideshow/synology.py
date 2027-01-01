@@ -293,7 +293,14 @@ class SynologyClient:
 
     async def _get(self, params: dict[str, Any]) -> dict[str, Any]:
         session = async_get_clientsession(self.hass)
-        headers = {"X-SYNO-TOKEN": self._synotoken} if self._synotoken else None
+        # Synology names places in the language of each request, and in English
+        # without one, whatever language the account is set to.
+        language = self.hass.config.language or "en"
+        headers = {
+            "Accept-Language": "en" if language == "en" else f"{language},en;q=0.5"
+        }
+        if self._synotoken:
+            headers["X-SYNO-TOKEN"] = self._synotoken
         async with async_timeout.timeout(_TIMEOUT):
             async with session.get(
                 api_url(self.base_url), params=params, headers=headers
