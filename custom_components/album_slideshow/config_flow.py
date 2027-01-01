@@ -258,7 +258,9 @@ async def _fetch_immich_choices(
         try:
             found[label] = await call()
         except Exception as err:  # noqa: BLE001
-            _LOGGER.warning(
+            _LOGGER.log(
+                # Regular Immich has no pets, so a failure there is no news.
+                logging.DEBUG if label == "pets" else logging.WARNING,
                 "Immich %s listing failed for %s: %s",
                 label,
                 client.base_url,

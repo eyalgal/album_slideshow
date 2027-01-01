@@ -104,10 +104,14 @@ def test_older_gallery_listing_pets_among_people(monkeypatch):
     assert pets == {"d1": "Rex"}
 
 
-def test_failed_pet_listing_keeps_people(monkeypatch):
+def test_failed_pet_listing_keeps_people(monkeypatch, caplog):
     _, people, pets = _choices(monkeypatch, [ANNA], ConnectionError("down"))
     assert people == {"p1": "Anna"}
     assert pets == {}
+    assert not caplog.records
+
+    _choices(monkeypatch, ConnectionError("down"), [])
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
 
 
 @pytest.mark.parametrize(
