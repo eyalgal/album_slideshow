@@ -472,6 +472,8 @@ Synology serves pre-generated thumbnails:
 - **Date, location and captions all work** - Synology returns capture date, GPS
   coordinates and a reverse-geocoded place name inline, so date filters, date
   ordering, the location attribute, and the caption overlay all apply.
+- Place names follow Home Assistant's system language (*Settings > System >
+  General*) where Synology has them in that language.
 - The password is stored so the integration can re-authenticate when its session
   expires. The session id is sent only server-side (it never appears in the
   camera's image URL or the browser).
